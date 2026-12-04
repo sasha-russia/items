@@ -1,53 +1,80 @@
 # Handoff
 
-Текущее состояние проекта (репозиторий: [sasha-russia/items](https://github.com/sasha-russia/items)).
+Репозиторий: [sasha-russia/items](https://github.com/sasha-russia/items)  
+Прод: `https://items.a-platonov.ru`  
+Сервер: `root@155.103.71.233`, каталог `/opt/items`
 
-## Что уже решено
+## Статус на 2026-12-04 (Europe/Moscow)
 
-- Категории и схема нумерации: МБ, ВК, ПК, СТ, МК, СВ, ШТ, АУ, АК, КЛ, ПР
-- Принтер: дешёвый термопринтер (NIIMBOT или аналог), наклейка 48×30 мм, 203 dpi
-- Хранение фото: S3-совместимое хранилище (Silo `pgsty/silo`, т.к. `minio/minio` с Docker Hub снят) + сжатие при загрузке
-- Домен: `items.a-platonov.ru` через Cloudflare + Caddy
-- Порты 443 и 8443 заняты → приложение на `127.0.0.1:18091` (8091 на сервере уже занят чужим сервисом)
-- Роли, справка, выгрузки для 1С и приказов
-- Учёт ФСБУ 28/2023 в закрытии инвентаризации и документах
-- SSL: сначала Flexible (сайт открылся), целевой режим — **Full (strict) + Cloudflare Origin Certificate** в Caddy (`deploy/ORIGIN-SSL.md`)
+Сайт **работает**. UI-редизайн выкачен. Origin HTTPS на сервере через **Let’s Encrypt** (как у `speech`), не через Cloudflare Origin Certificate.
+
+| Что | Состояние |
+| --- | --- |
+| Docker Compose (`web`/`api`/`db`/`minio`=Silo) | поднято |
+| API `http://127.0.0.1:18091/api/health` | `{"ok":true}` |
+| Публичный сайт через Cloudflare | открывается |
+| Новый UI (Onest / JetBrains Mono) | на проде |
+| HTTPS origin (Caddy + LE, порт 8444 за haproxy) | настроено |
+| Cloudflare SSL Full (strict) | **проверить вручную** (один клик в панели) |
+| Импорт перечня ОС | не сделан |
+| Сотрудники (комиссия + МОЛ) | только начальный admin из `.env` |
+| Печать наклейки на NIIMBOT | не проверена |
+
+## Архитектура на сервере (важно)
+
+```
+Internet → Cloudflare (proxy)
+        → :443 haproxy  → 127.0.0.1:8444 Caddy (HTTPS, LE)
+        → :80  Caddy    → HTTP-сайты / ACME http-01
+Caddy items → 127.0.0.1:18091 (nginx web → api)
+```
+
+- **443** занят **haproxy** (панель hy2), не Caddy. Не вешать второй слушатель на 443/8443.
+- В глобальном блоке Caddy: `https_port 8444`, `auto_https disable_redirects`.
+- HTTPS-сайты (как `speech`, `items`) слушают `bind 127.0.0.1` на 8444; haproxy режет SNI и шлёт сюда.
+- Приложение **только** `127.0.0.1:18091` (`APP_PORT=18091`; 8091 занят чужим python).
+- Фото: сервис Compose всё ещё зовётся `minio`, образ `pgsty/silo`.
+
+Фрагменты: `deploy/Caddyfile.snippet` (актуальная схема LE), `deploy/ORIGIN-SSL.md` (альтернатива Origin CA + как включить Full strict).
+
+## Что уже решено по продукту
+
+- Категории номеров: МБ, ВК, ПК, СТ, МК, СВ, ШТ, АУ, АК, КЛ, ПР → `КОД-00001`
+- Наклейка 48×30 мм, 203 dpi, QR на `/a/<id>`
+- Роли: admin / commission / mol; справка; выгрузки 1С и приказы
+- ФСБУ 28/2023 в закрытии и документах
+- Сжатие фото при загрузке (~75%, край 1600)
 
 ## Что сделано в коде
 
-- [x] Docker Compose: `web` + `api` + Postgres + Silo
-- [x] Backend FastAPI: объекты, сканер, номера, фото, кампании, выгрузки
-- [x] Frontend: осмотр, карточки, инвентаризации, настройка, справка
-- [x] UI: Onest + JetBrains Mono, тёмные теги номеров, панели, мобильный dock
-- [x] Импорт CSV/XLSX перечня
-- [x] QR-наклейки PNG и ZIP
-- [x] backup/restore скрипты
-- [x] Caddy snippet + Origin SSL snippet
-- [x] README / AGENTS / HANDOFF
+- [x] Compose + FastAPI + React
+- [x] Импорт CSV/XLSX, QR PNG/ZIP, backup/restore
+- [x] UI: осмотр, карточки, инвентаризации, настройка, вход, мобильный dock
+- [x] Деплой без блокирующих healthcheck; `DATABASE_URL` из `POSTGRES_PASSWORD`
+- [x] Документация под реальный сервер (этот файл, README, AGENTS, deploy/*)
 
-## Что нужно сделать на сервере
+## Что осталось людям / следующему агенту
 
-- [x] Скопировать `.env.example` → `.env`, сменить пароли и `SECRET_KEY`
-- [x] `docker compose up -d --build` (API health на `127.0.0.1:18091` ок)
-- [x] Caddy + DNS `items.a-platonov.ru` (Cloudflare proxy; сейчас Flexible)
-- [ ] Перейти на Full (strict): `deploy/ORIGIN-SSL.md` — положить Origin Certificate, заменить блок Caddy, SSL mode Full (strict)
-- [ ] Подтянуть UI: `git pull` → `docker compose up -d --build`
-- [ ] Импортировать исходный перечень основных средств
-- [ ] Создать сотрудников (комиссия + МОЛ)
-- [ ] Проверить печать наклейки на реальном принтере
-
-## Открытые вопросы
-
-- Точные названия категорий (коды зафиксированы, названия рабочие — правятся в UI)
-- Бюджетное ли учреждение: ФСБУ 28/2023 формально не для бюджетной сферы; порядок в системе собран по нему по запросу
+1. Cloudflare → **SSL/TLS → Full (strict)** (если ещё Flexible). Origin уже с валидным LE — 525 быть не должно.
+2. Импортировать перечень ОС (Настройка → импорт).
+3. Завести комиссию и МОЛ; сменить пароль admin из `.env`.
+4. Проверить печать наклейки на термопринтере.
+5. При выкате правок:
+   ```bash
+   ssh root@155.103.71.233
+   cd /opt/items && git pull origin main && docker compose up -d --build
+   curl -s http://127.0.0.1:18091/api/health
+   ```
+6. Локальные правки Caddy на сервере **не в git** — перед правкой `cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.bak.*`.
 
 ## Рабочий процесс
 
-- Исходники только в GitHub (`sasha-russia/items`)
-- На персональном компьютере копии нет
-- Правки делает облачный агент Cursor, результат — коммит и PR
+- Источник правды — только GitHub `sasha-russia/items`
+- На персональном ПК копии нет; правки — облачный агент → PR → merge → `git pull` на сервере
+- Не коммитить `.env` и `backups/`
+- SSH с агента: ключ `~/.ssh/items_server` (pubkey уже в `authorized_keys` у root), хост `155.103.71.233`
 
-## Последнее обновление
+## Открытые вопросы
 
-Дата: 2026-12-04 (Europe/Moscow)  
-Статус: сайт на Flexible открыт; в ветке UI-редизайн + инструкция Origin SSL; ждёт merge и выкат
+- Точные названия категорий (коды зафиксированы)
+- Бюджетное ли учреждение: ФСБУ 28/2023 формально не для бюджетной сферы; в системе порядок по нему по запросу

@@ -1,11 +1,27 @@
-# Фрагмент для уже работающего Caddy на этом сервере.
+# Актуальный блок для сервера a-platonov (Turkey).
+#
+# Снаружи 443 держит haproxy → 127.0.0.1:8444 (Caddy https_port).
+# В глобальном блоке Caddy уже есть:
+#   https_port 8444
+#   auto_https disable_redirects
 # Не поднимайте второй слушатель на 443 или 8443.
-# После правки: caddy validate && caddy reload
+#
+# HTTP оставляем: ACME http-01 и совместимость с Cloudflare Flexible.
+# HTTPS: Let’s Encrypt (как у speech), bind только localhost за haproxy.
+#
+# После правки:
+#   caddy validate --config /etc/caddy/Caddyfile
+#   systemctl reload caddy
 
-items.a-platonov.ru {
+http://items.a-platonov.ru {
 	encode gzip
 	reverse_proxy 127.0.0.1:18091
+}
 
+items.a-platonov.ru {
+	bind 127.0.0.1
+	encode gzip
+	reverse_proxy 127.0.0.1:18091
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"

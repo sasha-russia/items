@@ -1,21 +1,29 @@
-# Full (strict) через Cloudflare Origin Certificate.
-# Сертификат выпускаете в Cloudflare → SSL/TLS → Origin Server → Create Certificate.
-# Сохраните на сервере:
+# Запасной вариант: Cloudflare Origin Certificate вместо Let’s Encrypt.
+# Основная схема на проде — deploy/Caddyfile.snippet (LE за haproxy).
+# Инструкция: deploy/ORIGIN-SSL.md
+#
+# Сертификат: Cloudflare → SSL/TLS → Origin Server → Create Certificate
+# Файлы на сервере:
 #   /etc/caddy/certs/items.a-platonov.ru.pem
 #   /etc/caddy/certs/items.a-platonov.ru.key
-# Права: chmod 600 на .key, владелец root:root (или пользователь caddy).
+# Права: chmod 600 на .key
 #
 # В Cloudflare: SSL/TLS → Overview → Full (strict)
-# DNS items — Proxied (оранжевое облако).
+# DNS items — Proxied.
 #
+# На текущем сервере 443 = haproxy → 127.0.0.1:8444, поэтому bind 127.0.0.1.
 # После правки: caddy validate && systemctl reload caddy
 
-items.a-platonov.ru {
-	tls /etc/caddy/certs/items.a-platonov.ru.pem /etc/caddy/certs/items.a-platonov.ru.key
-
+http://items.a-platonov.ru {
 	encode gzip
 	reverse_proxy 127.0.0.1:18091
+}
 
+items.a-platonov.ru {
+	bind 127.0.0.1
+	tls /etc/caddy/certs/items.a-platonov.ru.pem /etc/caddy/certs/items.a-platonov.ru.key
+	encode gzip
+	reverse_proxy 127.0.0.1:18091
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"
