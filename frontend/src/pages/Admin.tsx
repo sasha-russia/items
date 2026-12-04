@@ -10,6 +10,8 @@ export function AdminPage() {
   const [error, setError] = useState("");
   const [importFile, setImportFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<ImportReport | null>(null);
+  const [defaultMol, setDefaultMol] = useState("");
+  const [defaultPlace, setDefaultPlace] = useState("");
   const [passwords, setPasswords] = useState<{ full_name: string; email: string; password: string }[]>([]);
 
   async function reload() {
@@ -114,9 +116,25 @@ export function AdminPage() {
         количество, местонахождение, МОЛ, категория, стоимость, дата принятия, счёт. Повторная загрузка обновляет
         объекты с тем же инвентарным номером. Сначала файл проверяется, и в базу ничего не пишется.
       </p>
+      <div className="actions" style={{ marginTop: 0, alignItems: "end" }}>
+        <label className="field" style={{ minWidth: 240 }}>
+          МОЛ для строк без МОЛ
+          <select value={defaultMol} onChange={(event) => { setDefaultMol(event.target.value); setPreview(null); setImportFile(null); }}>
+            <option value="">не назначать</option>
+            {users.filter((person) => person.role === "mol" && person.active).map((person) => (
+              <option key={person.id} value={person.id}>{person.full_name}</option>
+            ))}
+          </select>
+        </label>
+        <label className="field" style={{ minWidth: 240 }}>
+          Место для строк без места
+          <input value={defaultPlace} placeholder="например, Пресс-служба" onChange={(event) => { setDefaultPlace(event.target.value); setPreview(null); setImportFile(null); }} />
+        </label>
+      </div>
       <input
         type="file"
         accept=".csv,.xlsx"
+        key={importFile ? importFile.name : "empty"}
         onChange={(event) => {
           const file = event.target.files?.[0] || null;
           setImportFile(file);
@@ -125,7 +143,7 @@ export function AdminPage() {
           setMessage("");
           if (!file) return;
           api
-            .importFile(file, true)
+            .importFile(file, true, { molId: defaultMol, location: defaultPlace })
             .then(setPreview)
             .catch((err: unknown) => setError(err instanceof Error ? err.message : "Файл не прошёл проверку"));
         }}
@@ -163,7 +181,7 @@ export function AdminPage() {
               type="button"
               onClick={() =>
                 api
-                  .importFile(importFile, false)
+                  .importFile(importFile, false, { molId: defaultMol, location: defaultPlace })
                   .then(async (report) => {
                     setPasswords(report.users);
                     setPreview(null);

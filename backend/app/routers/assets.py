@@ -14,7 +14,7 @@ from app.present import asset_out
 from app.schemas import AssetIn, AssetPatch, AssignIn, ScanIn
 from app.services.images import compress_image
 from app.services.labels import render_label
-from app.services.lookup import extract_code
+from app.services.lookup import extract_code, number_core
 from app.services.numbers import allocate_number
 from app.services.storage import get_bytes, put_jpeg, remove
 
@@ -44,13 +44,34 @@ def _find(db: Session, code: str) -> list[Asset]:
     if exact:
         return list(exact)
     folded = code.casefold()
-    return list(
+    found = list(
         db.scalars(
             select(Asset)
             .where(or_(func.lower(Asset.old_number) == folded, func.lower(Asset.new_number) == folded))
             .options(*_LOAD)
         ).unique().all()
     )
+    if found:
+        return found
+    # Запасной путь: совпадение по цифрам без ведущих нулей и хвостов.
+    # «00000303» найдёт «00000303 (1)» и «00000303 (2)» — сотрудник выберет нужный.
+    core = number_core(code)
+    if core and len(core) >= 3:
+        rough = db.scalars(
+            select(Asset).where(Asset.old_number.ilike(f"%{core}%")).options(*_LOAD).limit(50)
+        ).unique().all()
+        by_core = [asset for asset in rough if number_core(asset.old_number) == core]
+        if by_core:
+            return by_core
+    # У части имущества номера нет вовсе: даём найти его по словам из наименования.
+    words = [word for word in code.split() if len(word) >= 2]
+    if not any(char.isalpha() for char in code) or not words:
+        return []
+    query = select(Asset).options(*_LOAD)
+    for word in words[:5]:
+        escaped = word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        query = query.where(Asset.name.ilike(f"%{escaped}%", escape="\\"))
+    return list(db.scalars(query.order_by(Asset.old_number.is_(None).desc(), Asset.name).limit(20)).unique().all())
 
 
 def _apply_accounting(asset: Asset, payload, *, creating: bool) -> None:

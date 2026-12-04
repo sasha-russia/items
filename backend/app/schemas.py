@@ -147,3 +147,9 @@ class UnaccountedIn(BaseModel):
 
 class ReceiptIn(BaseModel):
     kind: str
+    # Председатель или администратор отмечает расписку, подписанную МОЛ на бумаге.
+    user_id: int | None = None
+
+
+class MarkMissingIn(BaseModel):
+    recovery: str | None = None

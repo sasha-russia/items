@@ -26,3 +26,20 @@ def extract_code(raw: str) -> str:
 
 def is_uuid(value: str) -> bool:
     return bool(_UUID.match(value))
+
+
+_LEADING_DIGITS = re.compile(r"^\s*(\d+)")
+
+
+def number_core(value: str | None) -> str | None:
+    """Цифровое ядро инвентарного номера: «00000303 (1)» → «303», «000101340400242.» → «101340400242».
+
+    Старые наклейки и перечень часто расходятся в ведущих нулях и хвостах вроде « (2)» или «М077НМ».
+    """
+    if not value:
+        return None
+    match = _LEADING_DIGITS.match(value)
+    if not match:
+        return None
+    core = match.group(1).lstrip("0")
+    return core or None

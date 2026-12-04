@@ -61,6 +61,22 @@ def _header(value: str) -> str:
 
 
 _LOOKUP = {_header(alias): field for field, aliases in _ALIASES.items() for alias in aliases}
+_BY_LENGTH = sorted(_LOOKUP, key=len, reverse=True)
+
+
+def _field(cell) -> str | None:
+    """Колонка по заголовку. «Балансовая стоимость, руб.» тоже узнаётся: по началу заголовка."""
+    if cell is None:
+        return None
+    header = _header(str(cell))
+    if not header:
+        return None
+    if header in _LOOKUP:
+        return _LOOKUP[header]
+    for alias in _BY_LENGTH:
+        if len(alias) >= 4 and header.startswith(alias + " "):
+            return _LOOKUP[alias]
+    return None
 
 
 def _yes(value) -> bool:
@@ -148,7 +164,7 @@ def _find_header(table: list[list]) -> tuple[int | None, list[str | None]]:
     """Выгрузки из 1С начинаются с шапки отчёта. Ищем строку, где больше всего знакомых колонок."""
     best: tuple[int | None, list[str | None], int] = (None, [], 0)
     for index, row in enumerate(table[:30]):
-        fields = [_LOOKUP.get(_header(str(cell))) if cell is not None else None for cell in row]
+        fields = [_field(cell) for cell in row]
         if "name" not in fields and "old_number" not in fields:
             continue
         score = len({field for field in fields if field})
@@ -164,8 +180,8 @@ def _qty(value) -> int:
         number = Decimal(str(value).strip().replace(",", ".").replace("\u00a0", "").replace(" ", ""))
     except InvalidOperation as exc:
         raise ValueError("не понял количество") from exc
-    if number != number.to_integral_value() or number < 1:
-        raise ValueError("количество должно быть целым и не меньше 1")
+    if number != number.to_integral_value():
+        raise ValueError("количество должно быть целым")
     return int(number)
 
 
@@ -179,7 +195,14 @@ def _fresh_email(db: Session) -> str:
         n += 1
 
 
-def import_assets(db: Session, data: bytes, filename: str) -> dict:
+def import_assets(
+    db: Session,
+    data: bytes,
+    filename: str,
+    *,
+    default_mol_id: int | None = None,
+    default_location: str | None = None,
+) -> dict:
     try:
         parsed = _rows_from_xlsx(data) if filename.lower().endswith(".xlsx") else _rows_from_csv(data)
     except ImportFailed:
@@ -207,7 +230,14 @@ def import_assets(db: Session, data: bytes, filename: str) -> dict:
         index = row["_row"]
         try:
             name = str(row.get("name") or "").strip()
-            old = str(row.get("old_number") or "").strip() or None
+            old = str(row.get("old_number") or "").strip().rstrip(".").strip() or None
+            raw_old = str(row.get("old_number") or "").strip()
+            if old and raw_old != old:
+                warnings.append(f"Строка {index}: номер «{raw_old}» записан как «{old}» (лишняя точка)")
+            quantity = _qty(row.get("quantity"))
+            if quantity < 1:
+                warnings.append(f"Строка {index}: количество {quantity} заменено на 1, проверьте по учёту")
+                quantity = 1
             if not name:
                 raise ValueError("нет наименования")
             if old and old.casefold() in seen_old:
@@ -228,7 +258,7 @@ def import_assets(db: Session, data: bytes, filename: str) -> dict:
                 {
                     "name": name,
                     "old_number": old,
-                    "quantity": _qty(row.get("quantity")),
+                    "quantity": quantity,
                     "new_number": new_number,
                     "category": category,
                     "location": str(row.get("location") or "").strip() or None,
@@ -242,6 +272,8 @@ def import_assets(db: Session, data: bytes, filename: str) -> dict:
                     "account_kind": "off_balance" if _yes(row.get("off_balance")) else "balance",
                     "retired": _yes(row.get("retired")),
                     "note": str(row.get("note") or "").strip() or None,
+                    # Какие колонки есть в файле: остальное в карточке не трогаем при повторной загрузке.
+                    "present": {key for key in row if not key.startswith("_")},
                 }
             )
         except ValueError as exc:
@@ -249,6 +281,19 @@ def import_assets(db: Session, data: bytes, filename: str) -> dict:
 
     if errors:
         raise ImportFailed(errors[:30])
+
+    default_mol = None
+    if default_mol_id is not None:
+        default_mol = db.get(User, default_mol_id)
+        if default_mol is None or not default_mol.active:
+            raise ImportFailed(["МОЛ по умолчанию не найден"])
+    default_location = (default_location or "").strip() or None
+
+    # Строки без инвентарного номера при повторной загрузке сопоставляем по наименованию и дате,
+    # иначе каждая загрузка плодила бы дубли.
+    numberless: dict[tuple, list[Asset]] = {}
+    for item in db.scalars(select(Asset).where(Asset.old_number.is_(None)).order_by(Asset.created_at, Asset.id)):
+        numberless.setdefault((item.name.casefold(), item.acquired_on), []).append(item)
 
     created_users: list[dict] = []
     created = 0
@@ -277,34 +322,56 @@ def import_assets(db: Session, data: bytes, filename: str) -> dict:
                 by_user_name[key] = mol
                 created_users.append({"full_name": mol.full_name, "email": email, "password": password})
         location = None
-        if row["location"]:
-            location = db.scalar(select(Location).where(Location.name == row["location"]))
+        location_name = row["location"] or default_location
+        if location_name:
+            location = db.scalar(select(Location).where(Location.name == location_name))
             if location is None:
-                location = Location(name=row["location"])
+                location = Location(name=location_name)
                 db.add(location)
                 db.flush()
         asset = None
         if row["old_number"]:
             asset = db.scalar(select(Asset).where(Asset.old_number == row["old_number"]))
-        if asset is None:
+        else:
+            pool = numberless.get((row["name"].casefold(), row["acquired_on"]))
+            if pool:
+                asset = pool.pop(0)
+        is_new = asset is None
+        if is_new:
             asset = Asset(id=_new_id(), name=row["name"], old_number=row["old_number"])
             db.add(asset)
             created += 1
         else:
             updated += 1
+        present = row["present"]
+
+        def put(field: str, value, column: str | None = None) -> None:
+            # Новая карточка получает всё; существующая — только то, что есть в файле.
+            if is_new or (column or field) in present:
+                setattr(asset, field, value)
+
         asset.name = row["name"]
-        asset.quantity = row["quantity"]
-        asset.category = row["category"]
-        asset.location = location
-        asset.mol = mol
-        asset.initial_cost = row["initial_cost"]
-        asset.book_value = row["book_value"]
-        asset.residual_value = row["residual_value"]
-        asset.acquired_on = row["acquired_on"]
-        asset.account_code = row["account_code"]
-        asset.account_kind = row["account_kind"]
-        asset.retired = row["retired"]
-        asset.note = row["note"]
+        put("quantity", row["quantity"])
+        if row["category"] is not None or (is_new and "category" in present):
+            asset.category = row["category"]
+        if location is not None:
+            asset.location = location
+        elif "location" in present:
+            asset.location = None
+        if mol is None and default_mol is not None and (is_new or asset.mol_id is None):
+            mol = default_mol
+        if mol is not None:
+            asset.mol = mol
+        elif "mol" in present:
+            asset.mol = None
+        put("initial_cost", row["initial_cost"])
+        put("book_value", row["book_value"])
+        put("residual_value", row["residual_value"])
+        put("acquired_on", row["acquired_on"])
+        put("account_code", row["account_code"])
+        put("account_kind", row["account_kind"], "off_balance")
+        put("retired", row["retired"])
+        put("note", row["note"])
         if row["new_number"]:
             other = db.scalar(select(Asset).where(Asset.new_number == row["new_number"], Asset.id != asset.id))
             if other is not None:

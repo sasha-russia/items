@@ -201,11 +201,16 @@ export const api = {
     request<SessionUser>("/api/users", { method: "POST", body: JSON.stringify(body) }),
   patchUser: (id: number, body: Record<string, unknown>) =>
     request<SessionUser>(`/api/users/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
-  importFile: (file: File, dryRun = false) => {
+  importFile: (file: File, dryRun = false, defaults: { molId?: string; location?: string } = {}) => {
     const body = new FormData();
     body.append("file", file);
+    const query = new URLSearchParams();
+    if (dryRun) query.set("dry_run", "true");
+    if (defaults.molId) query.set("default_mol_id", defaults.molId);
+    if (defaults.location?.trim()) query.set("default_location", defaults.location.trim());
+    const qs = query.toString();
     return request<ImportReport>(
-      dryRun ? "/api/import?dry_run=true" : "/api/import",
+      qs ? `/api/import?${qs}` : "/api/import",
       { method: "POST", body },
     );
   },
@@ -260,10 +265,15 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  receipt: (campaignId: number, kind: "documents" | "acceptance") =>
+  markMissing: (campaignId: number, recovery: string | null) =>
+    request<{ marked: number; skipped_own: number }>(`/api/campaigns/${campaignId}/lines/mark-missing`, {
+      method: "POST",
+      body: JSON.stringify({ recovery }),
+    }),
+  receipt: (campaignId: number, kind: "documents" | "acceptance", userId?: number) =>
     request<Campaign>(`/api/campaigns/${campaignId}/receipts`, {
       method: "POST",
-      body: JSON.stringify({ kind }),
+      body: JSON.stringify({ kind, user_id: userId ?? null }),
     }),
   closeCampaign: (id: number) => request<Campaign>(`/api/campaigns/${id}/close`, { method: "POST" }),
 };

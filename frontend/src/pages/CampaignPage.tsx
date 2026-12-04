@@ -24,6 +24,8 @@ export function CampaignPage() {
   const [headName, setHeadName] = useState("");
   const [headDate, setHeadDate] = useState("");
   const [view, setView] = useState<LineView>("all");
+  const [query, setQuery] = useState("");
+  const [recovery, setRecovery] = useState("");
 
   async function reload() {
     const data = await api.campaign(campaignId);
@@ -39,7 +41,14 @@ export function CampaignPage() {
 
   if (!campaign) return <p>{error || "Загружаю инвентаризацию…"}</p>;
   const staff = user && user.role !== "mol";
-  const lines = campaign.lines.filter((line) => matchesView(line, view));
+  const needle = query.trim().toLowerCase();
+  const lines = campaign.lines.filter(
+    (line) =>
+      matchesView(line, view) &&
+      (!needle ||
+        [line.name, line.old_number, line.new_number, line.location_name, line.mol_name]
+          .some((value) => value?.toLowerCase().includes(needle))),
+  );
   const myReceipts = new Set(campaign.receipts.filter((item) => item.user_id === user?.id).map((item) => item.kind));
 
   async function run(action: () => Promise<unknown>, ok: string) {
@@ -148,6 +157,9 @@ export function CampaignPage() {
           </form>
         </section>
       )}
+      {staff && campaign.status === "open" && (
+        <PaperReceipts campaign={campaign} canMark={user?.role === "admin" || campaign.members.some((m) => m.is_chair && m.user_id === user?.id)} run={run} />
+      )}
       {user && campaign.lines.some((line) => line.mol_id === user.id) && campaign.status === "open" && (
         <section className="panel" style={{ marginTop: 14 }}>
           <h2>Расписки МОЛ</h2>
@@ -172,6 +184,35 @@ export function CampaignPage() {
       <section className="panel" style={{ marginTop: 14 }}>
         <h2>Сверка перечня с фактом</h2>
         {campaign.summary && <Reconciliation summary={campaign.summary} view={view} onView={setView} />}
+        <label className="field" style={{ maxWidth: 420 }}>
+          Поиск по описи
+          <input type="search" value={query} placeholder="номер, наименование, место" onChange={(event) => setQuery(event.target.value)} />
+        </label>
+        <p className="msg" style={{ marginTop: 0 }}>Показано строк: {lines.length}</p>
+        {staff && campaign.status === "open" && campaign.summary && campaign.summary.unchecked > 0 && (
+          <div className="actions" style={{ marginTop: 0, alignItems: "end" }}>
+            <label className="field" style={{ margin: 0, minWidth: 260 }}>
+              Стоимость недостач
+              <select value={recovery} onChange={(event) => setRecovery(event.target.value)}>
+                <option value="">решу позже по каждой строке</option>
+                {Object.entries(RECOVERY_LABEL).map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              className="danger"
+              onClick={() => {
+                const count = campaign.summary?.unchecked ?? 0;
+                if (!window.confirm(`Отметить ${count} непроверенных позиций как «нет на месте»? Делайте это только после обхода всех помещений.`)) return;
+                void run(() => api.markMissing(campaign.id, recovery || null), "Непроверенные отмечены как «нет на месте».");
+              }}
+            >
+              Обход закончен: непроверенные — «нет на месте»
+            </button>
+          </div>
+        )}
         <table className="data lines">
           <thead>
             <tr>
@@ -226,6 +267,54 @@ export function CampaignPage() {
         )}
       </section>
     </>
+  );
+}
+
+function PaperReceipts({
+  campaign,
+  canMark,
+  run,
+}: {
+  campaign: Campaign;
+  canMark: boolean;
+  run: (action: () => Promise<unknown>, ok: string) => Promise<void>;
+}) {
+  const mols = new Map<number, string>();
+  for (const line of campaign.lines) {
+    if (line.mol_id !== null) mols.set(line.mol_id, line.mol_name || `сотрудник ${line.mol_id}`);
+  }
+  if (mols.size === 0) return null;
+  const signed = new Set(campaign.receipts.map((item) => `${item.user_id}:${item.kind}`));
+  return (
+    <section className="panel" style={{ marginTop: 14 }}>
+      <h2>Расписки МОЛ</h2>
+      <p className="msg" style={{ marginTop: 0 }}>
+        До начала — о сдаче документов (п. 27), после — о проверке в присутствии МОЛ (п. 31). МОЛ подписывает сам в
+        системе или на бумаге; бумажную отмечает председатель.
+      </p>
+      <table className="data">
+        <tbody>
+          {[...mols.entries()].map(([id, name]) => (
+            <tr key={id}>
+              <td>{name}</td>
+              {(["documents", "acceptance"] as const).map((kind) => (
+                <td key={kind}>
+                  {signed.has(`${id}:${kind}`) ? (
+                    <span className="msg ok">{kind === "documents" ? "документы: подписано" : "проверка: подписано"}</span>
+                  ) : canMark ? (
+                    <button type="button" className="quiet" onClick={() => void run(() => api.receipt(campaign.id, kind, id), "Расписка отмечена.")}>
+                      {kind === "documents" ? "Документы — подписал на бумаге" : "Проверка — подписал на бумаге"}
+                    </button>
+                  ) : (
+                    <span className="msg">{kind === "documents" ? "документы: нет" : "проверка: нет"}</span>
+                  )}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   );
 }
 

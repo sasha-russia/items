@@ -203,6 +203,7 @@ function FoundCard({
   const [card, setCard] = useState(asset);
   const [categoryId, setCategoryId] = useState(asset.category_id ? String(asset.category_id) : "");
   const [condition, setCondition] = useState(asset.condition || "ok");
+  const [qty, setQty] = useState(String(asset.quantity ?? 1));
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
@@ -221,7 +222,7 @@ function FoundCard({
     setError("");
     try {
       await api.markLine(campaign.id, card.id, {
-        actual_qty: condition === "missing" ? 0 : 1,
+        actual_qty: condition === "missing" ? 0 : Math.max(0, Number(qty) || 0),
         condition,
         presence_method: "inspection",
       });
@@ -311,6 +312,12 @@ function FoundCard({
               ))}
             </select>
           </label>
+          {(card.quantity ?? 1) > 1 && condition !== "missing" && (
+            <label className="field">
+              Найдено штук (по учёту {card.quantity})
+              <input type="number" inputMode="numeric" min={0} value={qty} onChange={(event) => setQty(event.target.value)} />
+            </label>
+          )}
           {campaign ? (
             <button className="primary" type="button" onClick={() => void mark()}>
               Отметить наличие

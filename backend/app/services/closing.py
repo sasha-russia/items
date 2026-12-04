@@ -80,17 +80,31 @@ def close_problems(
         if (mol_id, "acceptance") not in receipts:
             problems.append(f"{mol_name} не подписал расписку о проверке в его присутствии (п. 31).")
 
+    # Сводим однотипные замечания: при сотне недостач список из сотни строк никто не прочитает.
+    undecided: list[str] = []
+    unvalued: list[str] = []
+    unrecovered: list[str] = []
     for line in lines:
-        kind = effective_qualification(line)
         if line.actual_qty is None:
             continue
+        kind = effective_qualification(line)
         if kind is None:
-            problems.append(f"По «{line.asset_name}» укажите, можно ли использовать повреждённый объект.")
-            continue
-        if kind == "surplus" and (not line.valuation_basis or not line.valuation_amount):
-            problems.append(f"По излишку «{line.asset_name}» нужна оценка и её основание (п. 11).")
-        if kind in {"shortage", "damaged_unusable"} and not line.recovery:
-            problems.append(f"По «{line.asset_name}» укажите, на кого отнести стоимость: на лиц или на расходы.")
+            undecided.append(line.asset_name)
+        elif kind == "surplus" and (not line.valuation_basis or not line.valuation_amount):
+            unvalued.append(line.asset_name)
+        elif kind in {"shortage", "damaged_unusable"} and not line.recovery:
+            unrecovered.append(line.asset_name)
+    if undecided:
+        problems.append(
+            f"У {len(undecided)} повреждённых объектов не указано, можно ли их использовать. Первый: «{undecided[0]}»."
+        )
+    if unvalued:
+        problems.append(f"У {len(unvalued)} излишков нет оценки и её основания (п. 11). Первый: «{unvalued[0]}».")
+    if unrecovered:
+        problems.append(
+            f"У {len(unrecovered)} недостач и порчи не указано, на кого отнести стоимость: на лиц или на расходы. "
+            f"Первая: «{unrecovered[0]}»."
+        )
 
     if not head_name.strip() or not head_approved:
         problems.append("Руководитель ещё не утвердил квалификацию результатов (п. 9). Укажите ФИО и дату.")

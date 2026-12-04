@@ -103,3 +103,21 @@ def test_import_finds_header_below_report_title():
     assert rows[0]["name"] == "Стол ученический"
     assert _qty(rows[0]["quantity"]) == 12
     assert _qty(rows[1].get("quantity")) == 1
+
+
+def test_number_core_ignores_zeros_and_tails():
+    from app.services.lookup import number_core
+
+    assert number_core("00000303 (1)") == "303"
+    assert number_core("00000342 М077НМ") == "342"
+    assert number_core("000101340400242.") == "101340400242"
+    assert number_core("без номера") is None
+
+
+def test_header_with_units_is_recognised():
+    from app.services.importers import _field
+
+    assert _field("Балансовая стоимость, руб.") == "book_value"
+    assert _field("Дата принятия к учёту") == "acquired_on"
+    assert _field("Износ, %") is None
+    assert _field("№") is None
