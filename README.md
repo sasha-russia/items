@@ -28,7 +28,7 @@
 
 На сервере **443 и 8443 уже заняты**. Приложение их не занимает.
 
-Compose публикует только `127.0.0.1:8091`. Caddy принимает `items.a-platonov.ru` и проксирует на этот порт. Фрагмент: `deploy/Caddyfile.snippet`.
+Compose публикует только `127.0.0.1:18091` (не 8091 — он часто уже занят). Caddy принимает `items.a-platonov.ru` и проксирует на этот порт. Фрагмент: `deploy/Caddyfile.snippet`.
 
 DNS в Cloudflare: запись `items` → IP сервера, proxy включён (оранжевое облако). Origin Rule не нужна: Caddy слушает 443, а приложение сидит на localhost.
 
