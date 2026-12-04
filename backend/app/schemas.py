@@ -51,6 +51,7 @@ class LocationIn(BaseModel):
 class AssetIn(BaseModel):
     name: str = Field(min_length=2, max_length=400)
     old_number: str | None = Field(default=None, max_length=80)
+    quantity: int = Field(default=1, ge=1, le=100000)
     category_id: int | None = None
     location_id: int | None = None
     mol_id: int | None = None
@@ -67,6 +68,7 @@ class AssetIn(BaseModel):
 class AssetPatch(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=400)
     old_number: str | None = Field(default=None, max_length=80)
+    quantity: int | None = Field(default=None, ge=1, le=100000)
     category_id: int | None = None
     location_id: int | None = None
     mol_id: int | None = None

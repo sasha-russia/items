@@ -44,6 +44,7 @@ export type Asset = {
   retired: boolean;
   note: string | null;
   account_kind: string;
+  quantity?: number;
   photos: { id: number }[];
   account_code?: string | null;
   initial_cost?: string | null;
@@ -91,7 +92,40 @@ export type CampaignLine = {
   valuation_amount?: string | null;
 };
 
+export type CampaignSummary = {
+  total: number;
+  found: number;
+  missing: number;
+  partial: number;
+  unchecked: number;
+  surplus: number;
+  unaccounted: number;
+};
+
+export type ImportReport = {
+  created: number;
+  updated: number;
+  rows: number;
+  pieces: number;
+  without_number: number;
+  users: { full_name: string; email: string; password: string }[];
+  warnings: string[];
+  warnings_total: number;
+  dry_run?: boolean;
+  new_mols?: string[];
+};
+
+export type PublicAsset = {
+  id: string;
+  new_number: string | null;
+  name: string;
+  category_name: string | null;
+  retired: boolean;
+  organization: string | null;
+};
+
 export type Campaign = CampaignBrief & {
+  summary?: CampaignSummary;
   members: { user_id: number; full_name: string; is_chair: boolean; present: boolean }[];
   lines: CampaignLine[];
   receipts: { user_id: number; kind: string; signed_at: string }[];
@@ -107,7 +141,28 @@ export class ApiError extends Error {
   }
 }
 
+// Справочники меняются редко, а запрашивались на каждом экране. Держим их минуту
+// и сбрасываем после любого изменения данных.
+const CACHED = new Set(["/api/categories", "/api/locations", "/api/users"]);
+const cache = new Map<string, { at: number; value: Promise<unknown> }>();
+const CACHE_MS = 60_000;
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const method = (init.method || "GET").toUpperCase();
+  if (method !== "GET") {
+    cache.clear();
+    return send<T>(path, init);
+  }
+  if (!CACHED.has(path)) return send<T>(path, init);
+  const hit = cache.get(path);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.value as Promise<T>;
+  const value = send<T>(path, init);
+  cache.set(path, { at: Date.now(), value });
+  value.catch(() => cache.delete(path));
+  return value;
+}
+
+async function send<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
@@ -146,15 +201,16 @@ export const api = {
     request<SessionUser>("/api/users", { method: "POST", body: JSON.stringify(body) }),
   patchUser: (id: number, body: Record<string, unknown>) =>
     request<SessionUser>(`/api/users/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
-  importFile: (file: File) => {
+  importFile: (file: File, dryRun = false) => {
     const body = new FormData();
     body.append("file", file);
-    return request<{ created: number; updated: number; users: { full_name: string; email: string; password: string }[] }>(
-      "/api/import",
+    return request<ImportReport>(
+      dryRun ? "/api/import?dry_run=true" : "/api/import",
       { method: "POST", body },
     );
   },
   assets: (query: string) => request<{ total: number; items: Asset[] }>(`/api/assets${query}`),
+  publicAsset: (id: string) => request<PublicAsset>(`/api/public/assets/${id}`),
   asset: (id: string) => request<Asset>(`/api/assets/${id}`),
   createAsset: (body: Record<string, unknown>) =>
     request<Asset>("/api/assets", { method: "POST", body: JSON.stringify(body) }),

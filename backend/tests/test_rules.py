@@ -83,3 +83,23 @@ def test_close_blocks_absent_fifth_and_missing_receipts():
     assert suggest_qualification(1, 0, "ok") == "shortage"
     assert suggest_qualification(1, 1, "damaged") is None
     assert suggest_qualification(0, 1, "ok") == "surplus"
+
+
+def test_import_finds_header_below_report_title():
+    from app.services.importers import _map_table, _qty
+
+    table = [
+        ["Ведомость основных средств", None, None],
+        ["Учреждение: Школа", None, None],
+        [None, None, None],
+        ["№ п/п", "Инвентарный №", "Наименование основного средства", "Кол-во"],
+        [1, "0101340001", "Стол ученический", 12],
+        [2, "0101340002", "Проектор", None],
+        ["Итого", None, None, 13],
+    ]
+    rows = _map_table(table)
+    assert len(rows) == 2
+    assert rows[0]["old_number"] == "0101340001"
+    assert rows[0]["name"] == "Стол ученический"
+    assert _qty(rows[0]["quantity"]) == 12
+    assert _qty(rows[1].get("quantity")) == 1

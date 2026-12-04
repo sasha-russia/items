@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type Category, type Org, type Role, type SessionUser } from "../api";
+import { api, type Category, type ImportReport, type Org, type Role, type SessionUser } from "../api";
 import { ROLE_LABEL } from "../labels";
 
 export function AdminPage() {
@@ -8,6 +8,8 @@ export function AdminPage() {
   const [users, setUsers] = useState<SessionUser[]>([]);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<ImportReport | null>(null);
   const [passwords, setPasswords] = useState<{ full_name: string; email: string; password: string }[]>([]);
 
   async function reload() {
@@ -105,29 +107,81 @@ export function AdminPage() {
       </table>
       </section>
       <section className="panel" style={{ marginTop: 14 }}>
-      <h2>Импорт перечня</h2>
+      <h2>Загрузка перечня имущества</h2>
       <p className="lead">
-        CSV или XLSX. Колонки: инвентарный номер, наименование, категория, место, МОЛ, первоначальная, балансовая,
-        остаточная, дата принятия, счёт, забалансовый. Повторный импорт обновляет карточку с тем же старым номером.
+        Файл XLSX или CSV — например, перечень передаваемого имущества или ведомость из 1С. Шапку отчёта над таблицей
+        можно оставить: строка заголовков найдётся сама. Узнаваемые колонки: инвентарный номер, наименование,
+        количество, местонахождение, МОЛ, категория, стоимость, дата принятия, счёт. Повторная загрузка обновляет
+        объекты с тем же инвентарным номером. Сначала файл проверяется, и в базу ничего не пишется.
       </p>
       <input
         type="file"
         accept=".csv,.xlsx"
         onChange={(event) => {
-          const file = event.target.files?.[0];
-          if (!file) return;
+          const file = event.target.files?.[0] || null;
+          setImportFile(file);
+          setPreview(null);
           setError("");
           setMessage("");
+          if (!file) return;
           api
-            .importFile(file)
-            .then(async (report) => {
-              setPasswords(report.users);
-              await reload();
-              setMessage(`Добавлено ${report.created}, обновлено ${report.updated}.`);
-            })
-            .catch((err: unknown) => setError(err instanceof Error ? err.message : "Импорт не прошёл"));
+            .importFile(file, true)
+            .then(setPreview)
+            .catch((err: unknown) => setError(err instanceof Error ? err.message : "Файл не прошёл проверку"));
         }}
       />
+      {error && <p className="msg bad" style={{ whiteSpace: "pre-line" }}>{error}</p>}
+      {message && <p className="msg ok">{message}</p>}
+      {preview && importFile && (
+        <div className="import-report">
+          <strong>Проверка файла «{importFile.name}»: ошибок нет</strong>
+          <dl>
+            <dt>Строк с объектами</dt><dd>{preview.rows}</dd>
+            <dt>Всего штук</dt><dd>{preview.pieces}</dd>
+            <dt>Будет добавлено</dt><dd>{preview.created}</dd>
+            <dt>Будет обновлено</dt><dd>{preview.updated}</dd>
+            <dt>Без инвентарного номера</dt><dd>{preview.without_number}</dd>
+            {preview.new_mols && preview.new_mols.length > 0 && (
+              <>
+                <dt>Новые МОЛ</dt><dd>{preview.new_mols.join(", ")}</dd>
+              </>
+            )}
+          </dl>
+          {preview.warnings.length > 0 && (
+            <>
+              <p className="msg">Замечания ({preview.warnings_total}):</p>
+              <ul>
+                {preview.warnings.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </>
+          )}
+          <div className="actions">
+            <button
+              className="primary"
+              type="button"
+              onClick={() =>
+                api
+                  .importFile(importFile, false)
+                  .then(async (report) => {
+                    setPasswords(report.users);
+                    setPreview(null);
+                    setImportFile(null);
+                    await reload();
+                    setMessage(`Загружено: добавлено ${report.created}, обновлено ${report.updated}, всего штук ${report.pieces}.`);
+                  })
+                  .catch((err: unknown) => setError(err instanceof Error ? err.message : "Загрузка не прошла"))
+              }
+            >
+              Загрузить в базу
+            </button>
+            <button className="quiet" type="button" onClick={() => { setPreview(null); setImportFile(null); }}>
+              Отмена
+            </button>
+          </div>
+        </div>
+      )}
       {passwords.length > 0 && (
         <>
           <p>Пароли новых МОЛ показываются один раз. Передайте их и попросите сменить.</p>

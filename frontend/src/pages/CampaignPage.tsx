@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
-import { ApiError, api, download, type Campaign, type CampaignLine, type SessionUser } from "../api";
+import { ApiError, api, download, type Campaign, type CampaignLine, type CampaignSummary, type SessionUser } from "../api";
 import { useAuth } from "../App";
 import {
   CONDITION_LABEL,
@@ -23,7 +23,7 @@ export function CampaignPage() {
   const [message, setMessage] = useState("");
   const [headName, setHeadName] = useState("");
   const [headDate, setHeadDate] = useState("");
-  const [onlyOpen, setOnlyOpen] = useState(false);
+  const [view, setView] = useState<LineView>("all");
 
   async function reload() {
     const data = await api.campaign(campaignId);
@@ -39,7 +39,7 @@ export function CampaignPage() {
 
   if (!campaign) return <p>{error || "Загружаю инвентаризацию…"}</p>;
   const staff = user && user.role !== "mol";
-  const lines = onlyOpen ? campaign.lines.filter((line) => line.actual_qty === null) : campaign.lines;
+  const lines = campaign.lines.filter((line) => matchesView(line, view));
   const myReceipts = new Set(campaign.receipts.filter((item) => item.user_id === user?.id).map((item) => item.kind));
 
   async function run(action: () => Promise<unknown>, ok: string) {
@@ -82,6 +82,12 @@ export function CampaignPage() {
       {staff && (
         <section className="panel" style={{ marginTop: 14 }}>
           <h2>Комиссия</h2>
+          {campaign.status !== "closed" && (
+            <p className="msg" style={{ marginTop: 0 }}>
+              Отметьте, кто фактически участвует. По умолчанию явка не отмечена: если отсутствует пятая часть
+              комиссии или больше, результаты недействительны (п. 21 ФСБУ 28/2023).
+            </p>
+          )}
           <ul>
             {campaign.members.map((member) => (
               <li key={member.user_id}>
@@ -164,13 +170,8 @@ export function CampaignPage() {
         </section>
       )}
       <section className="panel" style={{ marginTop: 14 }}>
-        <h2>Опись</h2>
-        <label className="field" style={{ maxWidth: 280 }}>
-          <span style={{ display: "flex", gap: 8, alignItems: "center", fontWeight: 500 }}>
-            <input type="checkbox" checked={onlyOpen} onChange={(event) => setOnlyOpen(event.target.checked)} />
-            только без отметки
-          </span>
-        </label>
+        <h2>Сверка перечня с фактом</h2>
+        {campaign.summary && <Reconciliation summary={campaign.summary} view={view} onView={setView} />}
         <table className="data lines">
           <thead>
             <tr>
@@ -224,6 +225,66 @@ export function CampaignPage() {
           </div>
         )}
       </section>
+    </>
+  );
+}
+
+type LineView = "all" | "unchecked" | "found" | "partial" | "missing" | "unaccounted";
+
+function lineKind(line: CampaignLine): Exclude<LineView, "all"> {
+  if (line.book_qty === 0 || line.account_kind === "unaccounted") return "unaccounted";
+  if (line.actual_qty === null) return "unchecked";
+  if (line.actual_qty <= 0 || line.condition === "missing") return "missing";
+  if (line.actual_qty < line.book_qty) return "partial";
+  return "found";
+}
+
+function matchesView(line: CampaignLine, view: LineView): boolean {
+  return view === "all" || lineKind(line) === view;
+}
+
+function Reconciliation({
+  summary,
+  view,
+  onView,
+}: {
+  summary: CampaignSummary;
+  view: LineView;
+  onView: (view: LineView) => void;
+}) {
+  const checked = summary.total - summary.unchecked;
+  const pct = (value: number) => (summary.total ? `${(value / summary.total) * 100}%` : "0%");
+  const tiles: { key: LineView; value: number; label: string; tone: string }[] = [
+    { key: "all", value: summary.total, label: "в перечне", tone: "" },
+    { key: "found", value: summary.found, label: "на месте", tone: "ok" },
+    { key: "partial", value: summary.partial, label: "найдено не всё", tone: "warn" },
+    { key: "missing", value: summary.missing, label: "нет на месте", tone: "bad" },
+    { key: "unchecked", value: summary.unchecked, label: "ещё не проверено", tone: "" },
+    { key: "unaccounted", value: summary.unaccounted, label: "нашли сверх перечня", tone: "info" },
+  ];
+  return (
+    <>
+      <div className="progress" aria-label={`Проверено ${checked} из ${summary.total}`}>
+        <i style={{ width: pct(summary.found), background: "var(--ok)" }} />
+        <i style={{ width: pct(summary.partial), background: "var(--warn)" }} />
+        <i style={{ width: pct(summary.missing), background: "var(--bad)" }} />
+      </div>
+      <p className="msg" style={{ marginTop: 0 }}>
+        Проверено {checked} из {summary.total}. Нажмите на плашку, чтобы показать только эти строки.
+      </p>
+      <div className="recon">
+        {tiles.map((tile) => (
+          <button
+            key={tile.key}
+            type="button"
+            className={`${tile.tone} ${view === tile.key ? "on" : ""}`}
+            onClick={() => onView(view === tile.key ? "all" : tile.key)}
+          >
+            <b>{tile.value}</b>
+            <span>{tile.label}</span>
+          </button>
+        ))}
+      </div>
     </>
   );
 }

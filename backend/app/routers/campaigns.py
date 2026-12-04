@@ -178,8 +178,31 @@ def _detail(db: Session, campaign: Campaign, viewer: User) -> dict:
     data["receipts"] = [
         {"user_id": row.user_id, "kind": row.kind, "signed_at": row.signed_at.isoformat()} for row in receipts
     ]
+    data["summary"] = _summary(lines)
     data["problems"] = _problems(db, campaign) if viewer.role != "mol" and campaign.status == "open" else []
     return data
+
+
+def _summary(lines: list[InventoryLine]) -> dict:
+    """Сверка перечня с фактом: что нашли, чего нет («воздух»), что ещё не смотрели."""
+    out = {"total": 0, "found": 0, "missing": 0, "partial": 0, "unchecked": 0, "surplus": 0, "unaccounted": 0}
+    for line in lines:
+        if line.book_qty == 0 or line.asset.account_kind == "unaccounted":
+            # Не было в перечне, нашли на месте.
+            out["unaccounted"] += 1
+            continue
+        out["total"] += 1
+        if line.actual_qty is None:
+            out["unchecked"] += 1
+        elif line.actual_qty <= 0 or line.condition == "missing":
+            out["missing"] += 1
+        elif line.actual_qty < line.book_qty:
+            out["partial"] += 1
+        else:
+            out["found"] += 1
+            if line.actual_qty > line.book_qty:
+                out["surplus"] += 1
+    return out
 
 
 def _file(payload: tuple[bytes, str, str]) -> Response:
@@ -334,8 +357,9 @@ def add_member(
     if existing:
         existing.is_chair = payload.is_chair or existing.is_chair
     else:
-        db.add(CampaignMember(campaign_id=row.id, user_id=person.id, is_chair=payload.is_chair, present=True))
+        db.add(CampaignMember(campaign_id=row.id, user_id=person.id, is_chair=payload.is_chair, present=False))
     db.flush()
+    db.expire(row)
     return _detail(db, _campaign(db, row.id), _)
 
 
@@ -375,7 +399,7 @@ def open_campaign(campaign_id: int, db: Session = Depends(get_db), user: User = 
     if already:
         raise HTTPException(status_code=409, detail="Уже есть другая открытая инвентаризация. Сначала завершите её.")
     for asset in assets:
-        db.add(InventoryLine(campaign_id=row.id, asset_id=asset.id, book_qty=1))
+        db.add(InventoryLine(campaign_id=row.id, asset_id=asset.id, book_qty=asset.quantity or 1))
     row.status = "open"
     db.flush()
     return _detail(db, _campaign(db, row.id), user)
@@ -391,7 +415,7 @@ def sync_campaign(campaign_id: int, db: Session = Depends(get_db), user: User = 
     for asset in _scope(db, row):
         if asset.id in existing:
             continue
-        db.add(InventoryLine(campaign_id=row.id, asset_id=asset.id, book_qty=1))
+        db.add(InventoryLine(campaign_id=row.id, asset_id=asset.id, book_qty=asset.quantity or 1))
         added += 1
     db.flush()
     detail = _detail(db, _campaign(db, row.id), user)

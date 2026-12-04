@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type FormEvent } from "react";
-import { NavLink, Navigate, Outlet, Route, Routes, useNavigate } from "react-router-dom";
+import { NavLink, Navigate, Outlet, Route, Routes, useNavigate, useSearchParams } from "react-router-dom";
 import { api, type SessionUser } from "./api";
 import { ROLE_LABEL } from "./labels";
 import { AdminPage } from "./pages/Admin";
@@ -8,6 +8,7 @@ import { AssetsPage } from "./pages/Assets";
 import { CampaignPage } from "./pages/CampaignPage";
 import { CampaignsPage } from "./pages/Campaigns";
 import { HelpPage } from "./pages/Help";
+import { PublicAssetPage } from "./pages/PublicAsset";
 import { ScanPage } from "./pages/Scan";
 
 type AuthValue = {
@@ -37,12 +38,13 @@ export function App() {
     <AuthContext.Provider value={value}>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        {/* QR с наклейки открывается и без входа: показываем минимум, сотрудника пускаем в карточку. */}
+        <Route path="/a/:id" element={<PublicAssetPage />} />
         <Route element={<Guard />}>
           <Route element={<Shell />}>
             <Route index element={<Home />} />
             <Route path="assets" element={<AssetsPage />} />
             <Route path="assets/:id" element={<AssetPage />} />
-            <Route path="a/:id" element={<AssetPage />} />
             <Route path="campaigns" element={<CampaignsPage />} />
             <Route path="campaigns/:id" element={<CampaignPage />} />
             <Route path="admin" element={<AdminPage />} />
@@ -135,6 +137,9 @@ function Shell() {
 function LoginPage() {
   const { user, ready, setUser } = useAuth();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const raw = params.get("next") || "/";
+  const next = raw.startsWith("/") && !raw.startsWith("//") ? raw : "/";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -147,9 +152,9 @@ function LoginPage() {
     setError("");
     setBusy(true);
     try {
-      const next = await api.login(email, password);
-      setUser(next);
-      navigate("/");
+      const signedIn = await api.login(email, password);
+      setUser(signedIn);
+      navigate(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось войти");
     } finally {

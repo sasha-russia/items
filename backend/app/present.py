@@ -52,6 +52,7 @@ def asset_out(asset: Asset, viewer: User) -> dict:
         "retired": asset.retired,
         "note": asset.note,
         "account_kind": asset.account_kind,
+        "quantity": asset.quantity,
         "photos": [{"id": photo.id} for photo in asset.photos],
     }
     if show_money:

@@ -13,17 +13,34 @@ from app.security import hash_password
 from app.services.numbers import bump_sequence
 
 _ALIASES = {
-    "old_number": ("старый номер", "старый инвентарный номер", "инвентарный номер", "инв номер"),
+    "old_number": (
+        "старый номер",
+        "старый инвентарный номер",
+        "инвентарный номер",
+        "инв номер",
+        "инвентарный",
+    ),
     "new_number": ("новый номер", "новый инвентарный номер"),
-    "name": ("наименование", "название", "объект"),
+    "name": (
+        "наименование",
+        "название",
+        "объект",
+        "основное средство",
+        "наименование объекта",
+        "наименование основного средства",
+        "наименование имущества",
+        "имущество",
+        "оборудование",
+    ),
+    "quantity": ("количество", "кол во", "колво", "шт", "количество шт"),
     "category": ("категория", "группа", "код категории"),
-    "location": ("место", "местонахождение", "помещение"),
-    "mol": ("мол", "материально ответственное лицо", "ответственный"),
+    "location": ("место", "местонахождение", "помещение", "кабинет", "место нахождения", "подразделение"),
+    "mol": ("мол", "материально ответственное лицо", "ответственный", "ответственное лицо"),
     "email": ("email", "почта", "эл почта"),
     "initial_cost": ("первоначальная", "первоначальная стоимость"),
-    "book_value": ("балансовая", "балансовая стоимость"),
+    "book_value": ("балансовая", "балансовая стоимость", "стоимость"),
     "residual_value": ("остаточная", "остаточная стоимость"),
-    "acquired_on": ("дата принятия", "дата принятия к учету", "дата ввода"),
+    "acquired_on": ("дата принятия", "дата принятия к учету", "дата ввода", "дата ввода в эксплуатацию"),
     "account_code": ("счет", "счет учета"),
     "off_balance": ("забалансовый", "забаланс"),
     "retired": ("списан", "выбыл"),
@@ -37,7 +54,10 @@ class ImportFailed(Exception):
 
 
 def _header(value: str) -> str:
-    return " ".join(value.strip().lower().replace("ё", "е").replace(".", " ").split())
+    text = value.strip().lower().replace("ё", "е").replace("№", " номер ")
+    for char in ".,-()/:\n\t":
+        text = text.replace(char, " ")
+    return " ".join(text.split())
 
 
 _LOOKUP = {_header(alias): field for field, aliases in _ALIASES.items() for alias in aliases}
@@ -82,7 +102,11 @@ def _day(value) -> date | None:
 
 
 def _rows_from_csv(data: bytes) -> list[dict]:
-    text = data.decode("utf-8-sig")
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        # Excel в русской Windows сохраняет CSV в cp1251.
+        text = data.decode("cp1251")
     delimiter = ";" if text.count(";") > text.count(",") else ","
     reader = csv.reader(StringIO(text), delimiter=delimiter)
     table = list(reader)
@@ -99,20 +123,50 @@ def _rows_from_xlsx(data: bytes) -> list[dict]:
 def _map_table(table: list[list]) -> list[dict]:
     if not table:
         raise ImportFailed(["Файл пустой"])
-    headers = [_header(str(cell)) if cell is not None else "" for cell in table[0]]
-    fields = [_LOOKUP.get(header) for header in headers]
-    if "name" not in fields and "old_number" not in fields:
-        raise ImportFailed(["В первой строке нет колонки «Наименование» или «Инвентарный номер»"])
+    start, fields = _find_header(table)
+    if start is None:
+        raise ImportFailed(
+            ["В первых 30 строках не нашлась строка заголовков с колонкой «Наименование» или «Инвентарный номер»"]
+        )
     rows = []
-    for raw in table[1:]:
+    for offset, raw in enumerate(table[start + 1 :], start=start + 2):
         if raw is None or all(cell is None or str(cell).strip() == "" for cell in raw):
             continue
-        item: dict = {}
+        item: dict = {"_row": offset}
         for field, cell in zip(fields, raw, strict=False):
-            if field:
+            if field and field not in item:
                 item[field] = cell
+        # Строки «Итого» в конце выгрузок из 1С пропускаем.
+        first = next((str(cell).strip().lower() for cell in raw if cell not in (None, "")), "")
+        if first.startswith("итого") or first.startswith("всего"):
+            continue
         rows.append(item)
     return rows
+
+
+def _find_header(table: list[list]) -> tuple[int | None, list[str | None]]:
+    """Выгрузки из 1С начинаются с шапки отчёта. Ищем строку, где больше всего знакомых колонок."""
+    best: tuple[int | None, list[str | None], int] = (None, [], 0)
+    for index, row in enumerate(table[:30]):
+        fields = [_LOOKUP.get(_header(str(cell))) if cell is not None else None for cell in row]
+        if "name" not in fields and "old_number" not in fields:
+            continue
+        score = len({field for field in fields if field})
+        if score > best[2]:
+            best = (index, fields, score)
+    return best[0], best[1]
+
+
+def _qty(value) -> int:
+    if value is None or value == "":
+        return 1
+    try:
+        number = Decimal(str(value).strip().replace(",", ".").replace("\u00a0", "").replace(" ", ""))
+    except InvalidOperation as exc:
+        raise ValueError("не понял количество") from exc
+    if number != number.to_integral_value() or number < 1:
+        raise ValueError("количество должно быть целым и не меньше 1")
+    return int(number)
 
 
 def _fresh_email(db: Session) -> str:
@@ -146,9 +200,11 @@ def import_assets(db: Session, data: bytes, filename: str) -> dict:
         by_user_name[key] = user
 
     errors: list[str] = []
+    warnings: list[str] = []
     prepared: list[dict] = []
     seen_old: set[str] = set()
-    for index, row in enumerate(parsed, start=2):
+    for row in parsed:
+        index = row["_row"]
         try:
             name = str(row.get("name") or "").strip()
             old = str(row.get("old_number") or "").strip() or None
@@ -163,7 +219,8 @@ def import_assets(db: Session, data: bytes, filename: str) -> dict:
             if raw_category:
                 category = by_code.get(raw_category.casefold()) or by_cat_name.get(raw_category.casefold())
                 if category is None:
-                    raise ValueError(f"нет категории «{raw_category}»")
+                    # Категорию проставят при присвоении нового номера: не останавливаем загрузку.
+                    warnings.append(f"Строка {index}: категория «{raw_category}» не найдена, оставлена пустой")
             new_number = str(row.get("new_number") or "").strip() or None
             if new_number and category and not new_number.casefold().startswith(f"{category.code.casefold()}-"):
                 raise ValueError("новый номер не начинается с кода категории")
@@ -171,6 +228,7 @@ def import_assets(db: Session, data: bytes, filename: str) -> dict:
                 {
                     "name": name,
                     "old_number": old,
+                    "quantity": _qty(row.get("quantity")),
                     "new_number": new_number,
                     "category": category,
                     "location": str(row.get("location") or "").strip() or None,
@@ -235,6 +293,7 @@ def import_assets(db: Session, data: bytes, filename: str) -> dict:
         else:
             updated += 1
         asset.name = row["name"]
+        asset.quantity = row["quantity"]
         asset.category = row["category"]
         asset.location = location
         asset.mol = mol
@@ -253,7 +312,16 @@ def import_assets(db: Session, data: bytes, filename: str) -> dict:
             asset.new_number = row["new_number"]
             if row["category"] is not None:
                 bump_sequence(row["category"], row["new_number"])
-    return {"created": created, "updated": updated, "users": created_users}
+    return {
+        "created": created,
+        "updated": updated,
+        "rows": len(prepared),
+        "pieces": sum(row["quantity"] for row in prepared),
+        "without_number": sum(1 for row in prepared if not row["old_number"]),
+        "users": created_users,
+        "warnings": warnings[:30],
+        "warnings_total": len(warnings),
+    }
 
 
 def _new_id() -> str:

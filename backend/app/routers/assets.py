@@ -117,6 +117,7 @@ def create_asset(payload: AssetIn, db: Session = Depends(get_db), user: User = D
         raise HTTPException(status_code=400, detail="Неизвестное состояние")
     asset = Asset(id=str(uuid.uuid4()), name=" ".join(payload.name.split()))
     asset.old_number = (payload.old_number or "").strip() or None
+    asset.quantity = payload.quantity
     asset.category_id = payload.category_id
     asset.location_id = payload.location_id
     asset.mol_id = payload.mol_id
@@ -155,6 +156,8 @@ def patch_asset(
         asset.old_number = None
     elif "old_number" in data:
         asset.old_number = (data["old_number"] or "").strip() or None
+    if data.get("quantity"):
+        asset.quantity = data["quantity"]
     for field in ("name", "category_id", "location_id", "mol_id", "condition", "retired", "note"):
         if field in data and field != "name":
             setattr(asset, field, data[field])
