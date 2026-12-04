@@ -1,0 +1,16 @@
+# Фрагмент для уже работающего Caddy на этом сервере.
+# Не поднимайте второй слушатель на 443 или 8443.
+# После правки: caddy validate && caddy reload
+
+items.a-platonov.ru {
+	encode gzip
+	reverse_proxy 127.0.0.1:8091
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "same-origin"
+		X-Robots-Tag "noindex, nofollow"
+		-Server
+	}
+}
