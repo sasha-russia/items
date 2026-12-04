@@ -38,6 +38,7 @@ export function AssetPage() {
       </div>
       {staff && <p>Остаточная стоимость {formatMoney(asset.residual_value)}. Вид учёта: {ACCOUNT_LABEL[asset.account_kind] || asset.account_kind}.</p>}
       {message && <p className="msg ok">{message}</p>}
+      {error && <p className="msg bad">{error}</p>}
       {asset.new_number && (
         <p>
           <a href={`/api/assets/${asset.id}/label.png`}>Скачать наклейку</a>

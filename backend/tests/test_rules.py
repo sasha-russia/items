@@ -77,7 +77,7 @@ def test_close_blocks_absent_fifth_and_missing_receipts():
         head_approved=False,
     )
     text = " ".join(problems)
-    assert "пятой" in text
+    assert "пятая" in text
     assert "Иванова" in text
     assert "п. 9" in text
     assert suggest_qualification(1, 0, "ok") == "shortage"

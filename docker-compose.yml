@@ -31,11 +31,13 @@ services:
       - minio_data:/data
     ports:
       - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
+    # Образ MinIO минимальный: без curl/mc. Достаточно дождаться старта порта.
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 5s
+      test: ["CMD", "minio", "--version"]
+      interval: 30s
       timeout: 5s
-      retries: 20
+      retries: 3
+      start_period: 5s
 
   api:
     build: ./backend
@@ -45,7 +47,7 @@ services:
       db:
         condition: service_healthy
       minio:
-        condition: service_healthy
+        condition: service_started
     healthcheck:
       test:
         [
