@@ -61,6 +61,7 @@ export function CampaignPage() {
         {STATUS_LABEL[campaign.status]}. По состоянию на {campaign.as_of_date}. Срок {campaign.start_date} — {campaign.end_date}.
         {campaign.location_name ? ` Место: ${campaign.location_name}.` : " Все места."}
       </p>
+      <section className="panel">
       {message && <p className="msg ok">{message}</p>}
       {error && <p className="msg bad">{error}</p>}
       {campaign.problems.length > 0 && (
@@ -72,13 +73,14 @@ export function CampaignPage() {
       )}
       {staff && campaign.status === "draft" && (
         <div className="actions">
-          <button type="button" onClick={() => void run(() => api.openCampaign(campaign.id), "Инвентаризация открыта.")}>
+          <button className="primary" type="button" onClick={() => void run(() => api.openCampaign(campaign.id), "Инвентаризация открыта.")}>
             Открыть инвентаризацию
           </button>
         </div>
       )}
+      </section>
       {staff && (
-        <>
+        <section className="panel" style={{ marginTop: 14 }}>
           <h2>Комиссия</h2>
           <ul>
             {campaign.members.map((member) => (
@@ -121,7 +123,7 @@ export function CampaignPage() {
               <label>
                 <input type="checkbox" checked={chair} onChange={(event) => setChair(event.target.checked)} /> председатель
               </label>
-              <button type="submit">Добавить в комиссию</button>
+              <button className="primary" type="submit">Добавить в комиссию</button>
             </form>
           )}
           <h2>Утверждение руководителем</h2>
@@ -134,16 +136,16 @@ export function CampaignPage() {
               );
             }}
           >
-            <label className="row">ФИО руководителя<input value={headName} onChange={(event) => setHeadName(event.target.value)} /></label>
-            <label className="row">Дата утверждения<input type="date" value={headDate} onChange={(event) => setHeadDate(event.target.value)} /></label>
-            <button type="submit">Сохранить</button>
+            <label className="field">ФИО руководителя<input value={headName} onChange={(event) => setHeadName(event.target.value)} /></label>
+            <label className="field">Дата утверждения<input type="date" value={headDate} onChange={(event) => setHeadDate(event.target.value)} /></label>
+            <button className="primary" type="submit">Сохранить</button>
           </form>
-        </>
+        </section>
       )}
       {user && campaign.lines.some((line) => line.mol_id === user.id) && campaign.status === "open" && (
-        <>
+        <section className="panel" style={{ marginTop: 14 }}>
           <h2>Расписки МОЛ</h2>
-          <div className="actions">
+          <div className="actions" style={{ marginTop: 0 }}>
             <button
               type="button"
               disabled={myReceipts.has("documents")}
@@ -159,60 +161,69 @@ export function CampaignPage() {
               Подписать расписку о приёмке
             </button>
           </div>
-        </>
+        </section>
       )}
-      <h2>Опись</h2>
-      <label>
-        <input type="checkbox" checked={onlyOpen} onChange={(event) => setOnlyOpen(event.target.checked)} /> только без отметки
-      </label>
-      <table className="lines">
-        <thead>
-          <tr>
-            <th>Объект</th>
-            <th>Учёт</th>
-            <th>Факт</th>
-          </tr>
-        </thead>
-        <tbody>
-          {lines.map((line) => (
-            <LineEditor
-              key={line.id}
-              line={line}
-              editable={Boolean(staff) && campaign.status === "open"}
-              onSave={(body) => run(() => api.patchLine(campaign.id, line.id, body), "Строка сохранена.")}
-            />
-          ))}
-        </tbody>
-      </table>
-      {staff && (
-        <div className="actions">
-          {campaign.status === "open" && (
-            <button type="button" onClick={() => void run(() => api.closeCampaign(campaign.id), "Инвентаризация завершена.")}>
-              Завершить инвентаризацию
+      <section className="panel" style={{ marginTop: 14 }}>
+        <h2>Опись</h2>
+        <label className="field" style={{ maxWidth: 280 }}>
+          <span style={{ display: "flex", gap: 8, alignItems: "center", fontWeight: 500 }}>
+            <input type="checkbox" checked={onlyOpen} onChange={(event) => setOnlyOpen(event.target.checked)} />
+            только без отметки
+          </span>
+        </label>
+        <table className="data lines">
+          <thead>
+            <tr>
+              <th>Объект</th>
+              <th>Учёт</th>
+              <th>Факт</th>
+            </tr>
+          </thead>
+          <tbody>
+            {lines.map((line) => (
+              <LineEditor
+                key={line.id}
+                line={line}
+                editable={Boolean(staff) && campaign.status === "open"}
+                onSave={(body) => run(() => api.patchLine(campaign.id, line.id, body), "Строка сохранена.")}
+              />
+            ))}
+          </tbody>
+        </table>
+        {staff && (
+          <div className="actions">
+            {campaign.status === "open" && (
+              <button
+                className="primary"
+                type="button"
+                onClick={() => void run(() => api.closeCampaign(campaign.id), "Инвентаризация завершена.")}
+              >
+                Завершить инвентаризацию
+              </button>
+            )}
+            <button type="button" className="quiet" onClick={() => void download(`/api/campaigns/${campaign.id}/export/opis`, "opis.xlsx")}>
+              Опись
             </button>
-          )}
-          <button type="button" className="quiet" onClick={() => void download(`/api/campaigns/${campaign.id}/export/opis`, "opis.xlsx")}>
-            Скачать опись
-          </button>
-          <button type="button" className="quiet" onClick={() => void download(`/api/campaigns/${campaign.id}/export/variance`, "slichitelnaya.xlsx")}>
-            Скачать сличительную ведомость
-          </button>
-          <button type="button" className="quiet" onClick={() => void download(`/api/campaigns/${campaign.id}/export/order-start`, "prikaz-provedenie.docx")}>
-            Скачать приказ о проведении
-          </button>
-          <button type="button" className="quiet" onClick={() => void download(`/api/campaigns/${campaign.id}/export/order-results`, "prikaz-rezultaty.docx")}>
-            Скачать приказ о результатах
-          </button>
-          <button type="button" className="quiet" onClick={() => void download(`/api/campaigns/${campaign.id}/labels.zip`, "nakleyki.zip")}>
-            Скачать наклейки
-          </button>
-          {user?.role === "admin" && (
-            <button type="button" className="quiet" onClick={() => void download(`/api/campaigns/${campaign.id}/export/1c`, "os-1c.xlsx")}>
-              Скачать таблицу для 1С
+            <button type="button" className="quiet" onClick={() => void download(`/api/campaigns/${campaign.id}/export/variance`, "slichitelnaya.xlsx")}>
+              Сличительная
             </button>
-          )}
-        </div>
-      )}
+            <button type="button" className="quiet" onClick={() => void download(`/api/campaigns/${campaign.id}/export/order-start`, "prikaz-provedenie.docx")}>
+              Приказ о проведении
+            </button>
+            <button type="button" className="quiet" onClick={() => void download(`/api/campaigns/${campaign.id}/export/order-results`, "prikaz-rezultaty.docx")}>
+              Приказ о результатах
+            </button>
+            <button type="button" className="quiet" onClick={() => void download(`/api/campaigns/${campaign.id}/labels.zip`, "nakleyki.zip")}>
+              Наклейки ZIP
+            </button>
+            {user?.role === "admin" && (
+              <button type="button" className="quiet" onClick={() => void download(`/api/campaigns/${campaign.id}/export/1c`, "os-1c.xlsx")}>
+                Таблица для 1С
+              </button>
+            )}
+          </div>
+        )}
+      </section>
     </>
   );
 }
@@ -289,6 +300,7 @@ function LineEditor({
           </>
         )}
         <button
+          className="primary"
           type="button"
           onClick={() =>
             void onSave({

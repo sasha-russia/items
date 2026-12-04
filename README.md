@@ -30,7 +30,9 @@
 
 Compose публикует только `127.0.0.1:18091` (не 8091 — он часто уже занят). Caddy принимает `items.a-platonov.ru` и проксирует на этот порт. Фрагмент: `deploy/Caddyfile.snippet`.
 
-DNS в Cloudflare: запись `items` → IP сервера, proxy включён (оранжевое облако). Origin Rule не нужна: Caddy слушает 443, а приложение сидит на localhost.
+DNS в Cloudflare: запись `items` → IP сервера, proxy включён (оранжевое облако).
+
+SSL: целевой режим — **Full (strict)** с Cloudflare Origin Certificate в Caddy. Пошагово: `deploy/ORIGIN-SSL.md`, фрагмент: `deploy/Caddyfile.origin.snippet`. Временно сайт может работать на Flexible, пока сертификат origin не положен.
 
 ## Быстрый старт
 
@@ -77,7 +79,8 @@ cd frontend && npm install && npm run dev
 2. Скопируйте каталог проекта, `.env` и оба файла бэкапа
 3. На новом: `docker compose up -d --build`
 4. `scripts/restore.sh backups/db-....dump backups/minio-....tgz`
-5. Подключите Caddy по `deploy/Caddyfile.snippet` и поправьте DNS, если IP сменился
+5. Подключите Caddy по `deploy/Caddyfile.origin.snippet` (или временно `Caddyfile.snippet`) и поправьте DNS, если IP сменился
+6. Включите Full (strict) по `deploy/ORIGIN-SSL.md`
 
 Тома Compose: `items_pg_data`, `items_minio_data`.
 
@@ -85,5 +88,6 @@ cd frontend && npm install && npm run dev
 
 - `AGENTS.md` — правила для агента
 - `HANDOFF.md` — текущее состояние и следующие шаги
-- `deploy/Caddyfile.snippet` — кусок для Caddy
+- `deploy/Caddyfile.snippet` — временный кусок для Caddy (Flexible)
+- `deploy/Caddyfile.origin.snippet` / `deploy/ORIGIN-SSL.md` — Full (strict) + Origin Certificate
 - `scripts/backup.sh`, `scripts/restore.sh` — переезд

@@ -38,25 +38,28 @@ export function AdminPage() {
       <h1>Настройка</h1>
       {message && <p className="msg ok">{message}</p>}
       {error && <p className="msg bad">{error}</p>}
+      <p className="lead">Учреждение, категории номеров, сотрудники и импорт исходного перечня.</p>
       {org && (
         <form
+          className="panel"
           onSubmit={(event) => {
             event.preventDefault();
             void run(() => api.saveOrg(org), "Учреждение сохранено.");
           }}
         >
           <h2>Учреждение</h2>
-          <label className="row">Название<input value={org.name} onChange={(event) => setOrg({ ...org, name: event.target.value })} /></label>
-          <label className="row">ИНН<input value={org.inn || ""} onChange={(event) => setOrg({ ...org, inn: event.target.value })} /></label>
-          <label className="row">Город<input value={org.city} onChange={(event) => setOrg({ ...org, city: event.target.value })} /></label>
-          <label className="row">Должность руководителя<input value={org.director_title} onChange={(event) => setOrg({ ...org, director_title: event.target.value })} /></label>
-          <label className="row">ФИО руководителя<input value={org.director_name} onChange={(event) => setOrg({ ...org, director_name: event.target.value })} /></label>
-          <button type="submit">Сохранить учреждение</button>
+          <label className="field">Название<input value={org.name} onChange={(event) => setOrg({ ...org, name: event.target.value })} /></label>
+          <label className="field">ИНН<input value={org.inn || ""} onChange={(event) => setOrg({ ...org, inn: event.target.value })} /></label>
+          <label className="field">Город<input value={org.city} onChange={(event) => setOrg({ ...org, city: event.target.value })} /></label>
+          <label className="field">Должность руководителя<input value={org.director_title} onChange={(event) => setOrg({ ...org, director_title: event.target.value })} /></label>
+          <label className="field">ФИО руководителя<input value={org.director_name} onChange={(event) => setOrg({ ...org, director_name: event.target.value })} /></label>
+          <button className="primary" type="submit">Сохранить учреждение</button>
         </form>
       )}
+      <section className="panel" style={{ marginTop: 14 }}>
       <h2>Категории номеров</h2>
       <p className="lead">Код печатается на наклейке и не меняется. Название можно поправить, если рабочее имя не то.</p>
-      <table>
+      <table className="data">
         <thead>
           <tr>
             <th>Код</th>
@@ -84,9 +87,11 @@ export function AdminPage() {
           ))}
         </tbody>
       </table>
+      </section>
+      <section className="panel" style={{ marginTop: 14 }}>
       <h2>Сотрудники</h2>
       <UserForm onCreate={(body) => run(() => api.createUser(body), "Сотрудник добавлен.")} />
-      <table>
+      <table className="data">
         <tbody>
           {users.map((person) => (
             <tr key={person.id}>
@@ -98,6 +103,8 @@ export function AdminPage() {
           ))}
         </tbody>
       </table>
+      </section>
+      <section className="panel" style={{ marginTop: 14 }}>
       <h2>Импорт перечня</h2>
       <p className="lead">
         CSV или XLSX. Колонки: инвентарный номер, наименование, категория, место, МОЛ, первоначальная, балансовая,
@@ -133,6 +140,7 @@ export function AdminPage() {
           </ul>
         </>
       )}
+      </section>
     </>
   );
 }
@@ -154,10 +162,10 @@ function UserForm({ onCreate }: { onCreate: (body: { full_name: string; email: s
         });
       }}
     >
-      <label className="row">ФИО<input value={fullName} onChange={(event) => setFullName(event.target.value)} required /></label>
-      <label className="row">Почта<input value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
-      <label className="row">Пароль<input value={password} onChange={(event) => setPassword(event.target.value)} required minLength={8} /></label>
-      <label className="row">
+      <label className="field">ФИО<input value={fullName} onChange={(event) => setFullName(event.target.value)} required /></label>
+      <label className="field">Почта<input value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
+      <label className="field">Пароль<input value={password} onChange={(event) => setPassword(event.target.value)} required minLength={8} /></label>
+      <label className="field">
         Роль
         <select value={role} onChange={(event) => setRole(event.target.value as Role)}>
           {Object.entries(ROLE_LABEL).map(([value, label]) => (
@@ -165,7 +173,7 @@ function UserForm({ onCreate }: { onCreate: (body: { full_name: string; email: s
           ))}
         </select>
       </label>
-      <button type="submit">Добавить сотрудника</button>
+      <button className="primary" type="submit">Добавить сотрудника</button>
     </form>
   );
 }

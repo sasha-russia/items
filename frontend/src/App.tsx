@@ -57,7 +57,13 @@ export function App() {
 
 function Guard() {
   const { user, ready } = useAuth();
-  if (!ready) return <p className="sheet">Открываю опись…</p>;
+  if (!ready) {
+    return (
+      <div className="login-stage">
+        <p className="msg">Открываю опись…</p>
+      </div>
+    );
+  }
   if (!user) return <Navigate to="/login" replace />;
   return <Outlet />;
 }
@@ -81,13 +87,13 @@ function Shell() {
   }
 
   return (
-    <>
+    <div className="app-shell">
       <header className="top">
-        <a className="brand" href="/">
+        <a className="brand" href={staff ? "/" : "/assets"}>
           <span className="brand-mark">Опись</span>
           <span className="brand-sub">основные средства</span>
         </a>
-        <nav>
+        <nav className="top-nav">
           {staff && (
             <NavLink to="/" end>
               Осмотр
@@ -96,21 +102,33 @@ function Shell() {
           <NavLink to="/assets">Объекты</NavLink>
           <NavLink to="/campaigns">Инвентаризации</NavLink>
           {user.role === "admin" && <NavLink to="/admin">Настройка</NavLink>}
-          <NavLink to="/help">Справка</NavLink>
-          {staff && <NavLink to="/help/staff">Для комиссии</NavLink>}
+          <NavLink to={staff ? "/help/staff" : "/help"}>Справка</NavLink>
         </nav>
-        <div className="who">
-          <strong>{user.full_name}</strong>
-          <div>{ROLE_LABEL[user.role]}</div>
+        <div className="top-user">
+          <div className="who">
+            <strong>{user.full_name}</strong>
+            <div>{ROLE_LABEL[user.role]}</div>
+          </div>
+          <button className="quiet" type="button" onClick={logout}>
+            Выйти
+          </button>
         </div>
-        <button className="quiet" type="button" onClick={logout}>
-          Выйти
-        </button>
       </header>
       <main className="sheet">
         <Outlet />
       </main>
-    </>
+      <nav className="dock" aria-label="Основные разделы">
+        {staff ? (
+          <NavLink to="/" end>
+            Осмотр
+          </NavLink>
+        ) : (
+          <NavLink to="/assets">Мои</NavLink>
+        )}
+        <NavLink to="/assets">Объекты</NavLink>
+        <NavLink to="/campaigns">Описи</NavLink>
+      </nav>
+    </div>
   );
 }
 
@@ -120,45 +138,60 @@ function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
 
   if (ready && user) return <Navigate to="/" replace />;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError("");
+    setBusy(true);
     try {
       const next = await api.login(email, password);
       setUser(next);
       navigate("/");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось войти");
+    } finally {
+      setBusy(false);
     }
   }
 
   return (
-    <main className="sheet">
-      <h1>Вход в опись</h1>
-      <p className="lead">Основные средства учреждения. Войдите почтой, которую выдал администратор.</p>
-      <form onSubmit={submit}>
-        <label className="row">
-          Почта
-          <input value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="username" required />
-        </label>
-        <label className="row">
-          Пароль
-          <input
-            type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            autoComplete="current-password"
-            required
-          />
-        </label>
-        {error && <p className="msg bad">{error}</p>}
-        <div className="actions">
-          <button type="submit">Войти</button>
-        </div>
-      </form>
-    </main>
+    <div className="login-stage">
+      <div className="login-panel">
+        <div className="login-brand">Опись</div>
+        <h1>Вход в опись</h1>
+        <p className="lead">Учёт основных средств учреждения. Почту и пароль выдаёт администратор.</p>
+        <form onSubmit={submit}>
+          <label className="field">
+            Почта
+            <input
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              autoComplete="username"
+              inputMode="email"
+              required
+            />
+          </label>
+          <label className="field">
+            Пароль
+            <input
+              type="password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              autoComplete="current-password"
+              required
+            />
+          </label>
+          {error && <p className="msg bad">{error}</p>}
+          <div className="actions">
+            <button className="primary" type="submit" disabled={busy}>
+              {busy ? "Вхожу…" : "Войти"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
   );
 }

@@ -11,6 +11,7 @@ export function ScanPage() {
   const [scanned, setScanned] = useState("");
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
   const [campaign, setCampaign] = useState<CampaignBrief | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [places, setPlaces] = useState<Place[]>([]);
@@ -35,6 +36,7 @@ export function ScanPage() {
     setError("");
     setNote("");
     setScanned(value);
+    setBusy(true);
     try {
       const result = await api.scan(value);
       setFound(result.items);
@@ -42,6 +44,8 @@ export function ScanPage() {
     } catch (err) {
       setFound(null);
       setError(err instanceof Error ? err.message : "Не удалось найти номер");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -61,7 +65,7 @@ export function ScanPage() {
     };
     const Detector = window.BarcodeDetector;
     if (!Detector) {
-      setNote("Камера открыта, но браузер сам коды не читает. Сканер можно поставить в поле номера.");
+      setNote("Камера открыта, но браузер сам коды не читает. Вставьте номер в поле выше.");
       return;
     }
     let detector: BarcodeDetector;
@@ -92,47 +96,71 @@ export function ScanPage() {
     <>
       <h1>Осмотр</h1>
       <p className="lead">
-        Введите старый инвентарный номер или считайте код. Сканер, который печатает цифры, работает прямо в этом поле.
+        Главный экран комиссии: нашли объект по старому номеру или QR → присвоили новый → отметили наличие.
       </p>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          void lookup(code);
-        }}
-      >
-        <label>
-          Старый или новый номер
-          <input
-            className="scan-input"
-            value={code}
-            onChange={(event) => setCode(event.target.value)}
-            autoFocus
-            autoCapitalize="off"
-            autoCorrect="off"
-            spellCheck={false}
-            aria-label="Инвентарный номер"
-          />
-        </label>
-        <div className="actions">
-          <button type="submit">Найти</button>
-          {cameraOn ? (
-            <button type="button" className="quiet" onClick={() => stopRef.current?.()}>
-              Закрыть камеру
+
+      <section className="panel">
+        {campaign ? (
+          <p className="msg ok" style={{ marginTop: 0 }}>
+            Открыта инвентаризация: {campaign.title}
+          </p>
+        ) : (
+          <p className="msg" style={{ marginTop: 0 }}>
+            Инвентаризация не открыта — поиск и номера работают, отметки наличия пока некуда писать.{" "}
+            <Link to="/campaigns">К инвентаризациям</Link>
+          </p>
+        )}
+
+        <form
+          className="scan-box"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void lookup(code);
+          }}
+        >
+          <label className="field" style={{ marginBottom: 0 }}>
+            Старый или новый номер
+            <input
+              className="scan-input"
+              value={code}
+              onChange={(event) => setCode(event.target.value)}
+              autoFocus
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+              placeholder="МБ-00001 или старый номер"
+              aria-label="Инвентарный номер"
+            />
+          </label>
+          <div className="actions" style={{ marginTop: 0 }}>
+            <button className="primary" type="submit" disabled={busy}>
+              {busy ? "Ищу…" : "Найти"}
             </button>
-          ) : (
-            <button type="button" className="quiet" onClick={() => void startCamera().catch(() => setError("Камера недоступна"))}>
-              Открыть камеру
-            </button>
-          )}
-        </div>
-      </form>
-      <video className="camera" ref={videoRef} hidden={!cameraOn} muted playsInline />
-      {note && <p className="msg">{note}</p>}
-      {error && <p className="msg bad">{error}</p>}
+            {cameraOn ? (
+              <button type="button" className="quiet" onClick={() => stopRef.current?.()}>
+                Закрыть камеру
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="quiet"
+                onClick={() => void startCamera().catch(() => setError("Камера недоступна"))}
+              >
+                Камера
+              </button>
+            )}
+          </div>
+        </form>
+        <video className="camera" ref={videoRef} hidden={!cameraOn} muted playsInline />
+        {note && <p className="msg">{note}</p>}
+        {error && <p className="msg bad">{error}</p>}
+      </section>
+
       <div aria-live="polite">
         {found && found.length === 0 && (
-          <>
-            <p className="msg">В учёте нет номера «{scanned}».</p>
+          <section className="panel">
+            <h2>Номера «{scanned}» нет</h2>
+            <p className="lead">Если объект на месте — заведите его как неучтённый в открытой инвентаризации.</p>
             {user && user.role !== "mol" && (
               <UnknownForm
                 scanned={scanned}
@@ -142,11 +170,19 @@ export function ScanPage() {
                 people={people}
               />
             )}
-          </>
+          </section>
         )}
-        {found && found.length > 1 && <p>Найдено несколько объектов. Откройте нужную карточку из списка.</p>}
+        {found && found.length > 1 && (
+          <p className="msg">Найдено несколько объектов — выберите нужный.</p>
+        )}
         {found?.map((asset) => (
-          <FoundCard key={asset.id} asset={asset} campaign={campaign} categories={categories} viewerIsMol={user?.role === "mol"} />
+          <FoundCard
+            key={asset.id}
+            asset={asset}
+            campaign={campaign}
+            categories={categories}
+            viewerIsMol={user?.role === "mol"}
+          />
         ))}
       </div>
     </>
@@ -208,11 +244,11 @@ function FoundCard({
   }
 
   return (
-    <article>
-      <div className="plate">
+    <article className="panel" style={{ marginTop: 14 }}>
+      <div className="tag">
         <div>
-          <div className="num">{card.new_number || "Номер ещё не присвоен"}</div>
-          <div>{card.name}</div>
+          <div className="num">{card.new_number || "без нового номера"}</div>
+          <div className="name">{card.name}</div>
         </div>
         <div className="meta">
           <div>было {card.old_number || "—"}</div>
@@ -223,31 +259,38 @@ function FoundCard({
       </div>
       {message && <p className="msg ok">{message}</p>}
       {error && <p className="msg bad">{error}</p>}
+
       {!viewerIsMol && !card.new_number && (
-        <div className="actions">
+        <div className="toolbar">
           <select aria-label="Категория" value={categoryId} onChange={(event) => setCategoryId(event.target.value)}>
             <option value="">Категория</option>
-            {categories.filter((item) => item.active).map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.code} — {item.name}
-              </option>
-            ))}
+            {categories
+              .filter((item) => item.active)
+              .map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.code} — {item.name}
+                </option>
+              ))}
           </select>
-          <button type="button" onClick={() => void assign()}>
+          <button className="primary" type="button" onClick={() => void assign()}>
             Присвоить номер
           </button>
         </div>
       )}
+
       <div className="actions">
         {card.new_number && (
           <a className="quiet" href={`/api/assets/${card.id}/label.png`} download={`${card.new_number}.png`}>
-            Скачать наклейку
+            Наклейка
           </a>
         )}
-        <Link to={`/assets/${card.id}`}>Открыть карточку</Link>
+        <Link className="quiet" to={`/assets/${card.id}`}>
+          Карточка
+        </Link>
       </div>
-      <label className="row">
-        Фото
+
+      <label className="field">
+        Фото объекта
         <input
           type="file"
           accept="image/jpeg,image/png,image/webp"
@@ -255,11 +298,11 @@ function FoundCard({
           onChange={(event) => void upload(event.target.files?.[0])}
         />
       </label>
-      <p className="msg">Снимок сожмётся при загрузке.</p>
+
       {!viewerIsMol && (
         <>
-          <label className="row">
-            Состояние
+          <label className="field">
+            Состояние при осмотре
             <select value={condition} onChange={(event) => setCondition(event.target.value)}>
               {Object.entries(CONDITION_LABEL).map(([value, label]) => (
                 <option key={value} value={value}>
@@ -269,11 +312,11 @@ function FoundCard({
             </select>
           </label>
           {campaign ? (
-            <button type="button" onClick={() => void mark()}>
+            <button className="primary" type="button" onClick={() => void mark()}>
               Отметить наличие
             </button>
           ) : (
-            <p className="msg">Чтобы отметка попала в опись, откройте инвентаризацию.</p>
+            <p className="msg">Открытой инвентаризации нет — отметку поставить нельзя.</p>
           )}
         </>
       )}
@@ -320,7 +363,7 @@ function UnknownForm({
   }
 
   if (!campaign || campaign.status !== "open") {
-    return <p className="msg">Чтобы завести неучтённый объект, сначала откройте инвентаризацию.</p>;
+    return <p className="msg">Сначала откройте инвентаризацию, затем заведите неучтённый объект.</p>;
   }
   if (created) {
     return (
@@ -332,12 +375,11 @@ function UnknownForm({
 
   return (
     <form onSubmit={(event) => void submit(event)}>
-      <h2>Неучтённый объект</h2>
-      <label className="row">
+      <label className="field">
         Наименование
         <input value={name} onChange={(event) => setName(event.target.value)} required />
       </label>
-      <label className="row">
+      <label className="field">
         Категория
         <select value={categoryId} onChange={(event) => setCategoryId(event.target.value)} required>
           <option value="">Выберите</option>
@@ -348,7 +390,7 @@ function UnknownForm({
           ))}
         </select>
       </label>
-      <label className="row">
+      <label className="field">
         Место
         <select value={locationId} onChange={(event) => setLocationId(event.target.value)}>
           <option value="">Не указано</option>
@@ -359,7 +401,7 @@ function UnknownForm({
           ))}
         </select>
       </label>
-      <label className="row">
+      <label className="field">
         МОЛ
         <select value={molId} onChange={(event) => setMolId(event.target.value)} required>
           <option value="">Выберите</option>
@@ -371,7 +413,9 @@ function UnknownForm({
         </select>
       </label>
       {error && <p className="msg bad">{error}</p>}
-      <button type="submit">Завести как неучтённый</button>
+      <button className="primary" type="submit">
+        Завести как неучтённый
+      </button>
     </form>
   );
 }

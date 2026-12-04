@@ -1,7 +1,7 @@
 export function HelpPage({ staff }: { staff: boolean }) {
   if (!staff) {
     return (
-      <article className="help">
+      <article className="help panel">
         <h1>Справка</h1>
         <p className="lead">Короткая памятка для тех, кто отвечает за объекты и пользуется описью со своего рабочего места.</p>
         <h2>Вход</h2>
@@ -31,7 +31,7 @@ export function HelpPage({ staff }: { staff: boolean }) {
   }
 
   return (
-    <article className="help">
+    <article className="help panel">
       <h1>Для комиссии</h1>
       <p className="lead">Порядок работы на осмотре и то, что система не даст закрыть, пока это не сделано.</p>
       <h2>Роли</h2>

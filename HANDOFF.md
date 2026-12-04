@@ -11,24 +11,27 @@
 - Порты 443 и 8443 заняты → приложение на `127.0.0.1:18091` (8091 на сервере уже занят чужим сервисом)
 - Роли, справка, выгрузки для 1С и приказов
 - Учёт ФСБУ 28/2023 в закрытии инвентаризации и документах
+- SSL: сначала Flexible (сайт открылся), целевой режим — **Full (strict) + Cloudflare Origin Certificate** в Caddy (`deploy/ORIGIN-SSL.md`)
 
 ## Что сделано в коде
 
-- [x] Docker Compose: `web` + `api` + Postgres + MinIO
+- [x] Docker Compose: `web` + `api` + Postgres + Silo
 - [x] Backend FastAPI: объекты, сканер, номера, фото, кампании, выгрузки
 - [x] Frontend: осмотр, карточки, инвентаризации, настройка, справка
+- [x] UI: Onest + JetBrains Mono, тёмные теги номеров, панели, мобильный dock
 - [x] Импорт CSV/XLSX перечня
 - [x] QR-наклейки PNG и ZIP
 - [x] backup/restore скрипты
-- [x] Caddy snippet
+- [x] Caddy snippet + Origin SSL snippet
 - [x] README / AGENTS / HANDOFF
 
 ## Что нужно сделать на сервере
 
-- [ ] Скопировать `.env.example` → `.env`, сменить пароли и `SECRET_KEY`
-- [ ] `docker compose up -d --build`
-- [ ] Вставить `deploy/Caddyfile.snippet` в Caddy и перезагрузить
-- [ ] DNS `items.a-platonov.ru` → сервер (Cloudflare proxy on)
+- [x] Скопировать `.env.example` → `.env`, сменить пароли и `SECRET_KEY`
+- [x] `docker compose up -d --build` (API health на `127.0.0.1:18091` ок)
+- [x] Caddy + DNS `items.a-platonov.ru` (Cloudflare proxy; сейчас Flexible)
+- [ ] Перейти на Full (strict): `deploy/ORIGIN-SSL.md` — положить Origin Certificate, заменить блок Caddy, SSL mode Full (strict)
+- [ ] Подтянуть UI: `git pull` → `docker compose up -d --build`
 - [ ] Импортировать исходный перечень основных средств
 - [ ] Создать сотрудников (комиссия + МОЛ)
 - [ ] Проверить печать наклейки на реальном принтере
@@ -37,7 +40,6 @@
 
 - Точные названия категорий (коды зафиксированы, названия рабочие — правятся в UI)
 - Бюджетное ли учреждение: ФСБУ 28/2023 формально не для бюджетной сферы; порядок в системе собран по нему по запросу
-- Нужен ли отдельный Cloudflare Origin Rule — нет, пока Caddy держит 443
 
 ## Рабочий процесс
 
@@ -48,4 +50,4 @@
 ## Последнее обновление
 
 Дата: 2026-12-04 (Europe/Moscow)  
-Статус: каркас в репозитории, на сервер ещё не выкатывали
+Статус: сайт на Flexible открыт; в ветке UI-редизайн + инструкция Origin SSL; ждёт merge и выкат
