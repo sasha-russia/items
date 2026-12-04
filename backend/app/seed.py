@@ -14,7 +14,22 @@ log = logging.getLogger("items.seed")
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO)
-    ensure_bucket()
+    # MinIO/Silo может подняться на несколько секунд позже API.
+    last_error: Exception | None = None
+    for attempt in range(1, 31):
+        try:
+            ensure_bucket()
+            last_error = None
+            break
+        except Exception as exc:  # noqa: BLE001 — нужен повтор при старте compose
+            last_error = exc
+            log.warning("Бакет фото ещё недоступен (попытка %s/30): %s", attempt, exc)
+            import time
+
+            time.sleep(2)
+    if last_error is not None:
+        raise last_error
+
     db = SessionLocal()
     try:
         if db.get(Organization, 1) is None:
