@@ -20,7 +20,7 @@ from app.services.exports import (
     build_order_start,
     build_variance,
 )
-from app.services.labels import render_label
+from app.services.labels import render_label, stamp
 
 router = APIRouter(prefix="/api/campaigns", tags=["campaigns"])
 
@@ -139,6 +139,7 @@ def _line_out(line: InventoryLine, viewer: User) -> dict:
         "name": asset.name,
         "old_number": asset.old_number,
         "new_number": asset.new_number,
+        "labeled_at": asset.labeled_at.isoformat() if asset.labeled_at else None,
         "location_name": asset.location.name if asset.location else None,
         "mol_id": asset.mol_id,
         "mol_name": asset.mol.full_name if asset.mol else None,
@@ -679,6 +680,7 @@ def labels_zip(campaign_id: int, db: Session = Depends(get_db), _: User = Depend
                     new_number=asset.new_number,
                     name=asset.name,
                     old_number=asset.old_number,
+                    labeled_at=stamp(asset),
                 ),
             )
             count += 1

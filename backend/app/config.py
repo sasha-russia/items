@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
     public_base_url: str = "https://items.a-platonov.ru"
     token_hours: int = 12
+    timezone: str = "Europe/Moscow"
 
     minio_endpoint: str = "minio:9000"
     minio_access_key: str = "items"

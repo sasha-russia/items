@@ -121,3 +121,21 @@ def test_header_with_units_is_recognised():
     assert _field("Дата принятия к учёту") == "acquired_on"
     assert _field("Износ, %") is None
     assert _field("№") is None
+
+
+def test_fuzzy_handwritten_numbers():
+    from app.services.fuzzy import normalize, rank
+
+    assert normalize("0101З4О0242") == "1013400242"
+    assert normalize("00000303 (1)") == "303"
+    numbers = {
+        "a": "000101340400242",
+        "b": "000101340400243",
+        "c": "00000303 (1)",
+        "d": "0101360201",
+    }
+    assert rank("I0I34O4OO242", numbers)[0].key == "a"  # буквы вместо цифр
+    assert rank("1013404002?2", numbers)[0].key == "a"  # «?» вместо неразборчивого
+    assert rank("0242", numbers)[0].key == "a"  # только последние цифры
+    assert rank("101340400245", numbers)[0].key in {"a", "b"}  # одна ошибка
+    assert rank("12", numbers) == []

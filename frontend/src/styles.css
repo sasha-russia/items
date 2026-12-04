@@ -1,36 +1,52 @@
 :root {
-  --bg: #c5ced8;
-  --bg-deep: #9eabb8;
-  --surface: #eef2f6;
+  /* Токены описаны в DESIGN.md. Меняйте там и здесь вместе. */
+  --bg: #f3f5f7;
+  --bg-deep: #e4e9ee;
+  --surface: #ffffff;
   --surface-2: #f7f9fb;
   --ink: #101820;
   --muted: #4a5a6a;
-  --line: #b7c3cf;
-  --line-strong: #7e8e9e;
-  --accent: #1a6b6b;
-  --accent-ink: #e8f4f3;
-  --ok: #1f6b45;
-  --bad: #9b2c2c;
-  --warn: #8a5a12;
+  --line: #dce3e9;
+  --line-strong: #b7c3cf;
+  --accent: #0f6e6e;
+  --accent-ink: #ffffff;
+  --ok: #1f7a4d;
+  --ok-tint: #e6f4ec;
+  --bad: #b3261e;
+  --bad-tint: #fbedec;
+  --warn: #8a5a0a;
+  --warn-tint: #fdf4e3;
+  --info-tint: #e3f2f1;
   --tag: #101820;
   --tag-ink: #e7f0ee;
   --shadow: 0 1px 0 rgba(16, 24, 32, 0.06);
   --font: "Onest", "Segoe UI", sans-serif;
   --mono: "JetBrains Mono", ui-monospace, monospace;
-  --radius: 2px;
+  --radius: 6px;
+  --radius-lg: 10px;
   color: var(--ink);
-  background:
-    radial-gradient(1200px 500px at 10% -10%, rgba(26, 107, 107, 0.14), transparent 55%),
-    linear-gradient(165deg, #d3dae3 0%, var(--bg) 42%, #b7c2ce 100%);
-  background-attachment: fixed;
+  /* Ровный фон: фиксированный градиент на iOS перерисовывается и дёргается при прокрутке. */
+  background: var(--bg);
   font-family: var(--font);
   font-size: 16px;
   line-height: 1.45;
 }
 
 * { box-sizing: border-box; }
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  /* Место под полосу прокрутки занято всегда: страница не сдвигается вбок при смене экрана. */
+  scrollbar-gutter: stable;
+}
 html, body { margin: 0; min-height: 100%; }
+body { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+::selection { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 button, input, select, textarea { font: inherit; color: inherit; }
+/* 16px в полях: меньше — и iPhone увеличивает страницу при фокусе, экран «разъезжается». */
+input, select, textarea { font-size: 16px; caret-color: var(--accent); }
+/* Без задержки и двойного тапа-зума на кнопках. */
+button, a, label, select, input[type="checkbox"] { touch-action: manipulation; }
 a { color: var(--accent); }
 
 :focus-visible {
@@ -40,6 +56,7 @@ a { color: var(--accent); }
 
 .app-shell {
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
 }
@@ -119,14 +136,8 @@ a { color: var(--accent); }
 .panel {
   background: var(--surface);
   border: 1px solid var(--line);
-  box-shadow: var(--shadow);
+  border-radius: var(--radius-lg);
   padding: 18px 18px 20px;
-  animation: rise 220ms ease-out;
-}
-
-@keyframes rise {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
 }
 
 .panel + .panel { margin-top: 14px; }
@@ -170,9 +181,10 @@ button, .btn {
   border-radius: var(--radius);
   transition: background 140ms ease, opacity 140ms ease, transform 140ms ease;
 }
-button:hover:not(:disabled), .btn:hover:not(:disabled) {
-  transform: translateY(-1px);
+@media (hover: hover) {
+  button:hover:not(:disabled), .btn:hover:not(:disabled) { filter: brightness(1.08); }
 }
+button:active:not(:disabled), .btn:active:not(:disabled) { filter: brightness(0.94); }
 button.primary, .btn.primary {
   background: var(--accent);
   color: var(--accent-ink);
@@ -310,6 +322,7 @@ table.data {
   background: var(--surface);
   border: 1px solid var(--line);
 }
+.table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
 table.data th, table.data td {
   text-align: left;
   padding: 11px 12px;
@@ -327,14 +340,32 @@ table.data tr.link:hover td { background: color-mix(in srgb, var(--accent) 6%, v
 .mono { font-family: var(--mono); font-weight: 600; letter-spacing: -0.02em; }
 
 table.lines td { font-size: 14px; }
-table.lines td > :is(input, select, button) { margin: 4px 4px 4px 0; width: auto; min-width: 0; display: inline-block; }
-table.lines td input[aria-label="Фактическое количество"] { width: 72px; }
-table.lines td input[aria-label="Сумма оценки"] { width: 110px; }
+.line-edit { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.line-edit > :is(input, select, button) { width: auto; min-width: 0; max-width: 100%; }
+.line-edit input[aria-label="Фактическое количество"] { width: 84px; }
+.line-edit input[aria-label="Сумма оценки"] { width: 120px; }
+.badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--bg-deep);
+  color: #3c4a57;
+  white-space: nowrap;
+}
+.badge.found { background: var(--ok-tint); color: #17603c; }
+.badge.partial { background: var(--warn-tint); color: #7a4f08; }
+.badge.missing { background: var(--bad-tint); color: #8c1d18; }
+.badge.unaccounted { background: var(--info-tint); color: #0a4f4f; }
 
 .photos { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
 .photos img {
   width: 148px;
   height: 110px;
+  aspect-ratio: 148 / 110;
   object-fit: cover;
   background: var(--line);
   border: 1px solid var(--line);
@@ -437,21 +468,26 @@ video.camera {
   text-align: left;
   min-height: 0;
   padding: 10px 12px;
-  background: var(--surface-2);
+  background: var(--surface);
   color: var(--ink);
   border: 1px solid var(--line);
-  border-left: 4px solid var(--line-strong);
+  border-radius: var(--radius);
 }
 .recon button.on { outline: 2px solid var(--ink); outline-offset: -1px; }
 .recon b { font-family: var(--mono); font-size: 22px; line-height: 1.1; }
 .recon span { font-size: 12px; color: var(--muted); font-weight: 500; }
-.recon .ok { border-left-color: var(--ok); }
-.recon .bad { border-left-color: var(--bad); }
-.recon .warn { border-left-color: var(--warn); }
-.recon .info { border-left-color: var(--accent); }
+.recon .ok { background: var(--ok-tint); }
+.recon .ok span { color: #17603c; }
+.recon .bad { background: var(--bad-tint); }
+.recon .bad span { color: #8c1d18; }
+.recon .warn { background: var(--warn-tint); }
+.recon .warn span { color: #7a4f08; }
+.recon .info { background: var(--info-tint); }
+.recon .info span { color: #0a4f4f; }
 .progress {
-  height: 6px;
-  background: var(--line);
+  height: 8px;
+  border-radius: 4px;
+  background: var(--bg-deep);
   margin: 0 0 6px;
   display: flex;
   overflow: hidden;
@@ -461,3 +497,91 @@ video.camera {
 .import-report dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 8px 0; }
 .import-report dt { color: var(--muted); }
 .import-report dd { margin: 0; font-family: var(--mono); }
+
+/* Варианты объекта по нечитаемому номеру */
+.pick-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.pick {
+  width: 100%;
+  min-height: 64px;
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  padding: 10px 14px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-weight: 500;
+}
+.pick .mono { font-size: 15px; }
+@media (hover: hover) { .pick:hover { border-color: var(--accent); filter: none; } }
+
+/* Итог действия на уровне страницы — всплывающей плашкой внизу, а не строкой сверху:
+   строка сверху сдвигала весь экран и была не видна, если пользователь внизу страницы. */
+.sheet > .msg.ok,
+.sheet > .msg.bad {
+  position: fixed;
+  z-index: 40;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  width: min(560px, calc(100% - 24px));
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: var(--radius-lg);
+  background: var(--ink);
+  color: #fff;
+  box-shadow: 0 8px 24px rgba(16, 24, 32, 0.22);
+  white-space: pre-line;
+}
+.sheet > .msg.bad { background: var(--bad); }
+@media (max-width: 860px) {
+  .sheet > .msg.ok, .sheet > .msg.bad { bottom: calc(76px + env(safe-area-inset-bottom)); }
+}
+input[type="checkbox"], input[type="radio"] { width: 22px; height: 22px; }
+
+/* Узкие экраны (iPhone SE и меньше) */
+.brand-mark { white-space: nowrap; }
+.pick strong {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.recon { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
+@media (max-width: 860px) {
+  .brand-sub { display: none; }
+  .who strong { max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .recon { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .recon button { padding: 8px 10px; }
+  .recon b { font-size: 18px; }
+}
+@media (max-width: 380px) {
+  .recon { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Печать наклеек: кнопки и строка состояния в одну линию, высота строки зарезервирована, чтобы текст статуса не двигал экран. */
+.print-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin: 12px 0;
+}
+.print-box .hint {
+  flex: 1 1 220px;
+  min-height: 1.4em;
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.batch-print {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--info-tint);
+}
+.batch-print > .hint {
+  margin: 0;
+  font-size: 14px;
+}

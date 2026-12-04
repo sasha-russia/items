@@ -13,7 +13,8 @@ from app.models import Asset, Photo, User
 from app.present import asset_out
 from app.schemas import AssetIn, AssetPatch, AssignIn, ScanIn
 from app.services.images import compress_image
-from app.services.labels import render_label
+from app.services.labels import render_label, stamp
+from app.services.fuzzy import rank
 from app.services.lookup import extract_code, number_core
 from app.services.numbers import allocate_number
 from app.services.storage import get_bytes, put_jpeg, remove
@@ -93,6 +94,7 @@ def list_assets(
     category_id: int | None = None,
     location_id: int | None = None,
     mol_id: int | None = None,
+    pending: bool = Query(default=False, description="Только ещё без нового номера"),
     limit: int = Query(default=100, ge=1, le=300),
     offset: int = Query(default=0, ge=0),
 ):
@@ -105,6 +107,8 @@ def list_assets(
         filters.append(Asset.category_id == category_id)
     if location_id is not None:
         filters.append(Asset.location_id == location_id)
+    if pending:
+        filters.append(Asset.new_number.is_(None))
     text = " ".join(q.split())
     if text:
         like = f"%{text}%"
@@ -127,9 +131,30 @@ def scan(payload: ScanIn, db: Session = Depends(get_db), user: User = Depends(re
     if not code:
         raise HTTPException(status_code=400, detail="Пустой код")
     items = _find(db, code)
+    matches: dict[str, str] = {}
+    if not items:
+        # Рукописный номер: предлагаем несколько похожих объектов, человек выбирает.
+        numbers = {
+            row.id: row.old_number
+            for row in db.execute(select(Asset.id, Asset.old_number).where(Asset.old_number.is_not(None)))
+        }
+        ranked = rank(code, numbers)
+        if ranked:
+            by_id = {
+                item.id: item
+                for item in db.scalars(select(Asset).where(Asset.id.in_([c.key for c in ranked])).options(*_LOAD)).unique()
+            }
+            items = [by_id[c.key] for c in ranked if c.key in by_id]
+            matches = {c.key: c.reason for c in ranked}
     if user.role == "mol":
         items = [item for item in items if item.mol_id == user.id]
-    return {"code": code, "items": [asset_out(item, user) for item in items]}
+    out = []
+    for item in items:
+        data = asset_out(item, user)
+        if item.id in matches:
+            data["match"] = matches[item.id]
+        out.append(data)
+    return {"code": code, "items": out, "fuzzy": bool(matches)}
 
 
 @router.post("")
@@ -298,6 +323,7 @@ def label_png(asset_id: str, db: Session = Depends(get_db), user: User = Depends
         new_number=asset.new_number,
         name=asset.name,
         old_number=asset.old_number,
+        labeled_at=stamp(asset),
     )
     filename = quote(f"{asset.new_number}.png")
     return Response(

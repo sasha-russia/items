@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useParams } from "react-router-dom";
+import { PrintLabels } from "../components/PrintLabels";
 import { api, type Asset, type Category, type Place, type SessionUser } from "../api";
 import { useAuth } from "../App";
-import { ACCOUNT_LABEL, CONDITION_LABEL, formatMoney } from "../labels";
+import { ACCOUNT_LABEL, CONDITION_LABEL, formatMoney, formatStamp } from "../labels";
 
 export function AssetPage() {
   const { id = "" } = useParams();
@@ -34,6 +35,7 @@ export function AssetPage() {
           <div>{asset.category_code ? `${asset.category_code} · ${asset.category_name}` : "без категории"}</div>
           <div>{asset.location_name || "место не указано"}</div>
           <div>{asset.mol_name || "МОЛ не указан"}</div>
+          {asset.labeled_at && <div>на учёте с {formatStamp(asset.labeled_at)}</div>}
         </div>
       </div>
       <section className="panel">
@@ -44,13 +46,15 @@ export function AssetPage() {
         )}
         {message && <p className="msg ok">{message}</p>}
         {error && <p className="msg bad">{error}</p>}
-        <div className="actions" style={{ marginTop: 0 }}>
-          {asset.new_number && (
-            <a className="quiet" href={`/api/assets/${asset.id}/label.png`}>
-              Наклейка PNG
-            </a>
-          )}
-        </div>
+        {asset.new_number && staff && (
+          <PrintLabels
+            assetIds={[asset.id]}
+            pngHref={`/api/assets/${asset.id}/label.png`}
+            pngName={`${asset.new_number}.png`}
+            label={asset.labeled_at ? "Напечатать ещё раз" : "Печать наклейки"}
+            onPrinted={() => void reload()}
+          />
+        )}
         <div className="photos">
           {asset.photos.map((photo) => (
             <img key={photo.id} src={`/api/assets/${asset.id}/photos/${photo.id}`} alt="" />

@@ -1,5 +1,7 @@
+from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import qrcode
 from PIL import Image, ImageDraw, ImageFont
@@ -50,7 +52,25 @@ def _wrap(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont, width
     return lines[:3]
 
 
-def render_label(*, asset_id: str, new_number: str, name: str, old_number: str | None) -> bytes:
+def stamp(asset) -> datetime:
+    """Первая печать ставит объект на учёт под новым номером; дата фиксируется один раз."""
+    if asset.labeled_at is None:
+        asset.labeled_at = datetime.now(timezone.utc)
+    return asset.labeled_at
+
+
+def local_time(moment: datetime) -> str:
+    return moment.astimezone(ZoneInfo(settings.timezone)).strftime("%d.%m.%Y %H:%M")
+
+
+def render_label(
+    *,
+    asset_id: str,
+    new_number: str,
+    name: str,
+    old_number: str | None,
+    labeled_at: datetime | None = None,
+) -> bytes:
     url = f"{settings.public_base_url.rstrip('/')}/a/{asset_id}"
     code = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_M, border=1, box_size=6)
     code.add_data(url)
@@ -72,7 +92,9 @@ def render_label(*, asset_id: str, new_number: str, name: str, old_number: str |
         draw.text((text_x, y), line, fill="black", font=name_font)
         y += 20
     if old_number:
-        draw.text((text_x, 200), f"было {old_number}", fill="black", font=old_font)
+        draw.text((text_x, 184), f"было {old_number}"[:28], fill="black", font=old_font)
+    if labeled_at is not None:
+        draw.text((text_x, 204), f"учёт {local_time(labeled_at)}", fill="black", font=old_font)
 
     buffer = BytesIO()
     canvas.save(buffer, format="PNG")

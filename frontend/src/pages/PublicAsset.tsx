@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { api, type PublicAsset } from "../api";
 import { useAuth } from "../App";
+import { formatStamp } from "../labels";
 
 export function PublicAssetPage() {
   const { id = "" } = useParams();
@@ -35,6 +36,7 @@ export function PublicAssetPage() {
               </div>
               <div className="meta">
                 <div>{asset.category_name || "без категории"}</div>
+                {asset.labeled_at && <div>на учёте с {formatStamp(asset.labeled_at)}</div>}
                 {asset.retired && <div>списан</div>}
               </div>
             </div>

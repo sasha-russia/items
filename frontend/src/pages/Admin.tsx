@@ -37,6 +37,16 @@ export function AdminPage() {
     }
   }
 
+  // Пока данные не пришли, страницу не рисуем по частям: иначе блоки появляются по очереди и экран прыгает.
+  if (!org) {
+    return (
+      <>
+        <h1>Настройка</h1>
+        {error ? <p className="msg bad">{error}</p> : <p className="lead">Загружаю…</p>}
+      </>
+    );
+  }
+
   return (
     <>
       <h1>Настройка</h1>

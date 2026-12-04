@@ -45,6 +45,8 @@ export type Asset = {
   note: string | null;
   account_kind: string;
   quantity?: number;
+  match?: string;
+  labeled_at?: string | null;
   photos: { id: number }[];
   account_code?: string | null;
   initial_cost?: string | null;
@@ -75,6 +77,7 @@ export type CampaignLine = {
   name: string;
   old_number: string | null;
   new_number: string | null;
+  labeled_at?: string | null;
   location_name: string | null;
   mol_id: number | null;
   mol_name: string | null;
@@ -121,6 +124,7 @@ export type PublicAsset = {
   name: string;
   category_name: string | null;
   retired: boolean;
+  labeled_at: string | null;
   organization: string | null;
 };
 
@@ -221,7 +225,7 @@ export const api = {
     request<Asset>("/api/assets", { method: "POST", body: JSON.stringify(body) }),
   patchAsset: (id: string, body: Record<string, unknown>) =>
     request<Asset>(`/api/assets/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
-  scan: (code: string) => request<{ code: string; items: Asset[] }>("/api/assets/scan", { method: "POST", body: JSON.stringify({ code }) }),
+  scan: (code: string) => request<{ code: string; items: Asset[]; fuzzy?: boolean }>("/api/assets/scan", { method: "POST", body: JSON.stringify({ code }) }),
   assign: (id: string, categoryId?: number) =>
     request<Asset>(`/api/assets/${id}/assign`, {
       method: "POST",

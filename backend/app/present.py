@@ -53,6 +53,7 @@ def asset_out(asset: Asset, viewer: User) -> dict:
         "note": asset.note,
         "account_kind": asset.account_kind,
         "quantity": asset.quantity,
+        "labeled_at": asset.labeled_at.isoformat() if asset.labeled_at else None,
         "photos": [{"id": photo.id} for photo in asset.photos],
     }
     if show_money:

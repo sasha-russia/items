@@ -28,5 +28,6 @@ def public_asset(asset_id: str, db: Session = Depends(get_db)):
         "name": asset.name,
         "category_name": asset.category.name if asset.category else None,
         "retired": asset.retired,
+        "labeled_at": asset.labeled_at.isoformat() if asset.labeled_at else None,
         "organization": org.name if org else None,
     }
