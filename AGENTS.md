@@ -1,7 +1,8 @@
 # Инструкции для агента
 
 Проект: система инвентаризации основных средств учреждения.  
-Репозиторий: [sasha-russia/items](https://github.com/sasha-russia/items)
+Репозиторий: [sasha-russia/items](https://github.com/sasha-russia/items)  
+Прод: `https://items.a-platonov.ru` → сервер `/opt/items` на `155.103.71.233`
 
 ## Основные требования
 
@@ -14,20 +15,33 @@
 
 ## Технические требования
 
-- Фото хранить в S3-совместимом хранилище (**Silo** `pgsty/silo`; официальный образ `minio/minio` с Docker Hub недоступен)
-- Сразу после загрузки фото сжимать (качество 70–80%, длинная сторона до 1600 px)
-- В Compose сервис по-прежнему называется `minio`, endpoint `minio:9000`, переменные `MINIO_*`
-- Проект должен легко переезжать на другой сервер (**Docker Compose** + `scripts/backup.sh` / `scripts/restore.sh`)
-- Поддомен: `items.a-platonov.ru` (Cloudflare + уже стоящий Caddy)
-- На сервере уже есть Caddy и Docker. Порты **443 и 8443 заняты** — не публиковать их и не поднимать второй HTTPS-слушатель
-- Приложение слушает только `127.0.0.1:18091` (не 8091), Caddy проксирует туда (`deploy/Caddyfile.snippet`)
+- Фото в S3-совместимом хранилище (**Silo** `pgsty/silo`; образ `minio/minio` с Docker Hub недоступен)
+- Сразу после загрузки сжимать фото (качество 70–80%, длинная сторона до 1600 px)
+- В Compose сервис по-прежнему `minio`, endpoint `minio:9000`, переменные `MINIO_*`
+- Переезд: Docker Compose + `scripts/backup.sh` / `scripts/restore.sh`
+- Поддомен: `items.a-platonov.ru` (Cloudflare proxy + Caddy за haproxy)
+
+## Сервер (не ломать)
+
+- Каталог: `/opt/items`, Compose-проект `items`
+- Приложение только `127.0.0.1:18091` (`APP_PORT=18091`). Порт **8091 занят** чужим сервисом
+- **443** занимает **haproxy** (hy2panel): SNI → `127.0.0.1:8444` (Caddy HTTPS) или xray
+- **8443** тоже занят — не публиковать
+- В Caddy глобально: `https_port 8444`, `auto_https disable_redirects`
+- Блок `items` на проде: HTTP на `:80` + HTTPS `bind 127.0.0.1` с Let’s Encrypt (см. `deploy/Caddyfile.snippet`)
+- Не править haproxy и чужие сайты в `/etc/caddy/sites.d/` без нужды
+- Перед правкой Caddy: бэкап `/etc/caddy/Caddyfile`, затем `caddy validate` и `systemctl reload caddy`
+- Выкат: `git pull origin main && docker compose up -d --build`
+- `deploy/server-up.sh` — аварийный подъём с выравниванием `APP_PORT` / паролей MinIO / `DATABASE_URL`
+
+Актуальное состояние и чеклист — в `HANDOFF.md`.
 
 ## Структура репозитория
 
 ```
 backend/          FastAPI, Alembic, сервисы
 frontend/         React + Vite, nginx в образе
-deploy/           Caddy snippet
+deploy/           Caddy snippets, SSL-заметки, server-up.sh
 scripts/          backup/restore
 AGENTS.md
 HANDOFF.md
@@ -57,6 +71,7 @@ docker-compose.yml
 - Все важные файлы (`README.md`, `AGENTS.md`, `HANDOFF.md`) хранить в репозитории
 - После значимых изменений обновлять `HANDOFF.md`
 - Не коммитить `.env` и `backups/`
-- Не занимать 443/8443
+- Не занимать 443/8443 и не менять `https_port` Caddy без понимания haproxy
 - Remote GitHub: `https://github.com/sasha-russia/items.git` (дефис, не подчёркивание)
 - Источник правды — только GitHub. На персональном компьютере проект не хранится; работа идёт в облачном агенте и коммитится в репозиторий
+- UI: не возвращать «плоский» дефолтный вид без запроса; держать Onest + JetBrains Mono и текущую оболочку

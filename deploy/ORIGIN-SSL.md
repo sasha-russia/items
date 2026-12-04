@@ -1,57 +1,61 @@
-# Cloudflare Full (strict) + Origin Certificate
+# SSL: Cloudflare Full (strict) и origin
 
-Приложение слушает только `127.0.0.1:18091`. Снаружи HTTPS заканчивает Caddy, Cloudflare проверяет сертификат origin.
+На проде origin уже отдаёт HTTPS с **Let’s Encrypt** через Caddy (`https_port 8444` за haproxy). Этого достаточно для Cloudflare **Full (strict)** — отдельный Cloudflare Origin Certificate не обязателен.
 
-## 1. Выпустить Origin Certificate
+Схема на текущем сервере: `deploy/Caddyfile.snippet`.
 
-1. Cloudflare → домен `a-platonov.ru` → **SSL/TLS** → **Origin Server**
-2. **Create Certificate**
-3. Hostnames: `items.a-platonov.ru` (можно добавить `*.a-platonov.ru`)
-4. Private key type: RSA (2048)
-5. Certificate Validity: 15 years
-6. Create
+## Что сделать в Cloudflare (один шаг)
 
-Скопируйте **Origin Certificate** (блок `BEGIN CERTIFICATE`) и **Private Key** (блок `BEGIN PRIVATE KEY`) в два файла на сервере.
+1. Cloudflare → домен `a-platonov.ru` → **SSL/TLS** → **Overview**
+2. Режим: **Full (strict)**
+3. DNS `items` — **Proxied** (оранжевое облако)
 
-## 2. Положить файлы на сервер
+Проверка:
+
+```bash
+curl -s https://items.a-platonov.ru/api/health
+# {"ok":true}
+
+# на сервере, минуя Cloudflare:
+curl -s --resolve items.a-platonov.ru:443:127.0.0.1 https://items.a-platonov.ru/api/health
+```
+
+Если снова **525** — origin не отвечает по HTTPS на 443 (проверьте haproxy → `127.0.0.1:8444` и `systemctl status caddy`).
+
+Пока стоит **Flexible**, браузер всё равно видит HTTPS (терминирует Cloudflare), а до сервера ходит HTTP на `:80`. После перехода на Full (strict) Cloudflare ходит на origin по HTTPS.
+
+## Запасной вариант: Cloudflare Origin Certificate
+
+Нужен, только если Let’s Encrypt недоступен (нет 80/ACME, серый DNS и т.п.). Фрагмент: `deploy/Caddyfile.origin.snippet`.
+
+### 1. Выпустить сертификат
+
+1. Cloudflare → **SSL/TLS** → **Origin Server** → **Create Certificate**
+2. Hostnames: `items.a-platonov.ru`
+3. RSA 2048, срок на выбор
+4. Сохранить PEM и ключ
+
+### 2. Файлы на сервере
 
 ```bash
 sudo mkdir -p /etc/caddy/certs
+# вставить сертификат и ключ:
 sudo nano /etc/caddy/certs/items.a-platonov.ru.pem
-# вставить Origin Certificate, сохранить
-
 sudo nano /etc/caddy/certs/items.a-platonov.ru.key
-# вставить Private Key, сохранить
-
 sudo chmod 644 /etc/caddy/certs/items.a-platonov.ru.pem
 sudo chmod 600 /etc/caddy/certs/items.a-platonov.ru.key
-sudo chown root:root /etc/caddy/certs/items.a-platonov.ru.*
 ```
 
-Если Caddy работает не от root, отдайте ключ пользователю `caddy`:
+### 3. Caddy
 
-```bash
-sudo chown caddy:caddy /etc/caddy/certs/items.a-platonov.ru.key
-```
-
-## 3. Блок в Caddyfile
-
-Замените временный `http://items.a-platonov.ru { ... }` на:
+На **этом** сервере сайт должен оставаться на `bind 127.0.0.1` (за haproxy), с явным `tls`:
 
 ```caddy
 items.a-platonov.ru {
+	bind 127.0.0.1
 	tls /etc/caddy/certs/items.a-platonov.ru.pem /etc/caddy/certs/items.a-platonov.ru.key
-
 	encode gzip
 	reverse_proxy 127.0.0.1:18091
-
-	header {
-		Strict-Transport-Security "max-age=31536000; includeSubDomains"
-		X-Content-Type-Options "nosniff"
-		Referrer-Policy "same-origin"
-		X-Robots-Tag "noindex, nofollow"
-		-Server
-	}
 }
 ```
 
@@ -60,24 +64,4 @@ sudo caddy validate --config /etc/caddy/Caddyfile
 sudo systemctl reload caddy
 ```
 
-## 4. Режим Cloudflare
-
-**SSL/TLS** → **Overview** → **Full (strict)**  
-Не Flexible и не Full без strict: иначе снова возможны 525 или ослабленная схема.
-
-DNS `items` — **Proxied**.
-
-## 5. Проверка
-
-```bash
-curl -sI https://items.a-platonov.ru/api/health | head -20
-curl -s https://items.a-platonov.ru/api/health
-```
-
-Ожидаемо: HTTP 200 и `{"ok":true}`.
-
-Локально на сервере (минуя Cloudflare):
-
-```bash
-curl -sk --resolve items.a-platonov.ru:443:127.0.0.1 https://items.a-platonov.ru/api/health
-```
+Затем снова **Full (strict)** в Cloudflare.
