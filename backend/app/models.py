@@ -74,6 +74,8 @@ class Asset(Base):
     old_number: Mapped[str | None] = mapped_column(String(80), unique=True)
     new_number: Mapped[str | None] = mapped_column(String(40), unique=True)
     name: Mapped[str] = mapped_column(String(400))
+    # Количество по учёту: в перечне одна строка может означать несколько штук.
+    quantity: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     category_id: Mapped[int | None] = mapped_column(ForeignKey("categories.id"))
     location_id: Mapped[int | None] = mapped_column(ForeignKey("locations.id"))
     mol_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
@@ -86,6 +88,8 @@ class Asset(Base):
     condition: Mapped[str | None] = mapped_column(String(32))
     retired: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     note: Mapped[str | None] = mapped_column(Text)
+    # Постановка на учёт под новым номером = первая печать наклейки. Перепечатка дату не меняет.
+    labeled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     category: Mapped[Category | None] = relationship()
@@ -144,7 +148,8 @@ class CampaignMember(Base):
     campaign_id: Mapped[int] = mapped_column(ForeignKey("campaigns.id", ondelete="CASCADE"))
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     is_chair: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
-    present: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    # Явку отмечают явно: иначе правило кворума (п. 21) никогда не срабатывает.
+    present: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
     campaign: Mapped[Campaign] = relationship(back_populates="members")
     user: Mapped[User] = relationship()

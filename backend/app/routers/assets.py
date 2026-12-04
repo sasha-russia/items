@@ -13,8 +13,9 @@ from app.models import Asset, Photo, User
 from app.present import asset_out
 from app.schemas import AssetIn, AssetPatch, AssignIn, ScanIn
 from app.services.images import compress_image
-from app.services.labels import render_label
-from app.services.lookup import extract_code
+from app.services.labels import render_label, stamp
+from app.services.fuzzy import rank
+from app.services.lookup import extract_code, number_core
 from app.services.numbers import allocate_number
 from app.services.storage import get_bytes, put_jpeg, remove
 
@@ -44,13 +45,34 @@ def _find(db: Session, code: str) -> list[Asset]:
     if exact:
         return list(exact)
     folded = code.casefold()
-    return list(
+    found = list(
         db.scalars(
             select(Asset)
             .where(or_(func.lower(Asset.old_number) == folded, func.lower(Asset.new_number) == folded))
             .options(*_LOAD)
         ).unique().all()
     )
+    if found:
+        return found
+    # Запасной путь: совпадение по цифрам без ведущих нулей и хвостов.
+    # «00000303» найдёт «00000303 (1)» и «00000303 (2)» — сотрудник выберет нужный.
+    core = number_core(code)
+    if core and len(core) >= 3:
+        rough = db.scalars(
+            select(Asset).where(Asset.old_number.ilike(f"%{core}%")).options(*_LOAD).limit(50)
+        ).unique().all()
+        by_core = [asset for asset in rough if number_core(asset.old_number) == core]
+        if by_core:
+            return by_core
+    # У части имущества номера нет вовсе: даём найти его по словам из наименования.
+    words = [word for word in code.split() if len(word) >= 2]
+    if not any(char.isalpha() for char in code) or not words:
+        return []
+    query = select(Asset).options(*_LOAD)
+    for word in words[:5]:
+        escaped = word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        query = query.where(Asset.name.ilike(f"%{escaped}%", escape="\\"))
+    return list(db.scalars(query.order_by(Asset.old_number.is_(None).desc(), Asset.name).limit(20)).unique().all())
 
 
 def _apply_accounting(asset: Asset, payload, *, creating: bool) -> None:
@@ -72,6 +94,7 @@ def list_assets(
     category_id: int | None = None,
     location_id: int | None = None,
     mol_id: int | None = None,
+    pending: bool = Query(default=False, description="Только ещё без нового номера"),
     limit: int = Query(default=100, ge=1, le=300),
     offset: int = Query(default=0, ge=0),
 ):
@@ -84,6 +107,8 @@ def list_assets(
         filters.append(Asset.category_id == category_id)
     if location_id is not None:
         filters.append(Asset.location_id == location_id)
+    if pending:
+        filters.append(Asset.new_number.is_(None))
     text = " ".join(q.split())
     if text:
         like = f"%{text}%"
@@ -106,9 +131,30 @@ def scan(payload: ScanIn, db: Session = Depends(get_db), user: User = Depends(re
     if not code:
         raise HTTPException(status_code=400, detail="Пустой код")
     items = _find(db, code)
+    matches: dict[str, str] = {}
+    if not items:
+        # Рукописный номер: предлагаем несколько похожих объектов, человек выбирает.
+        numbers = {
+            row.id: row.old_number
+            for row in db.execute(select(Asset.id, Asset.old_number).where(Asset.old_number.is_not(None)))
+        }
+        ranked = rank(code, numbers)
+        if ranked:
+            by_id = {
+                item.id: item
+                for item in db.scalars(select(Asset).where(Asset.id.in_([c.key for c in ranked])).options(*_LOAD)).unique()
+            }
+            items = [by_id[c.key] for c in ranked if c.key in by_id]
+            matches = {c.key: c.reason for c in ranked}
     if user.role == "mol":
         items = [item for item in items if item.mol_id == user.id]
-    return {"code": code, "items": [asset_out(item, user) for item in items]}
+    out = []
+    for item in items:
+        data = asset_out(item, user)
+        if item.id in matches:
+            data["match"] = matches[item.id]
+        out.append(data)
+    return {"code": code, "items": out, "fuzzy": bool(matches)}
 
 
 @router.post("")
@@ -117,6 +163,7 @@ def create_asset(payload: AssetIn, db: Session = Depends(get_db), user: User = D
         raise HTTPException(status_code=400, detail="Неизвестное состояние")
     asset = Asset(id=str(uuid.uuid4()), name=" ".join(payload.name.split()))
     asset.old_number = (payload.old_number or "").strip() or None
+    asset.quantity = payload.quantity
     asset.category_id = payload.category_id
     asset.location_id = payload.location_id
     asset.mol_id = payload.mol_id
@@ -155,6 +202,8 @@ def patch_asset(
         asset.old_number = None
     elif "old_number" in data:
         asset.old_number = (data["old_number"] or "").strip() or None
+    if data.get("quantity"):
+        asset.quantity = data["quantity"]
     for field in ("name", "category_id", "location_id", "mol_id", "condition", "retired", "note"):
         if field in data and field != "name":
             setattr(asset, field, data[field])
@@ -274,6 +323,7 @@ def label_png(asset_id: str, db: Session = Depends(get_db), user: User = Depends
         new_number=asset.new_number,
         name=asset.name,
         old_number=asset.old_number,
+        labeled_at=stamp(asset),
     )
     filename = quote(f"{asset.new_number}.png")
     return Response(

@@ -61,3 +61,15 @@ export function formatMoney(value?: string | null): string {
   if (!value) return "не указана";
   return new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB" }).format(Number(value));
 }
+
+export function formatStamp(value: string | null | undefined): string {
+  if (!value) return "";
+  return new Date(value).toLocaleString("ru-RU", {
+    timeZone: "Europe/Moscow",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}

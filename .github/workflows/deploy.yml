@@ -1,0 +1,56 @@
+# Автовыкат на сервер после слияния в main.
+# Нужны секреты репозитория (Settings → Secrets and variables → Actions):
+#   DEPLOY_HOST  — адрес сервера
+#   DEPLOY_USER  — пользователь SSH с доступом к docker
+#   DEPLOY_KEY   — приватный SSH-ключ (публичная часть в ~/.ssh/authorized_keys на сервере)
+#   DEPLOY_PATH  — каталог с клоном репозитория на сервере, например /opt/items
+#   DEPLOY_PORT  — необязательно, порт SSH (по умолчанию 22)
+# Пока секретов нет, задание пропускается и ничего не ломает.
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check secrets
+        id: check
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          if [ -z "$HOST" ]; then
+            echo "DEPLOY_HOST не задан — выкат пропущен" >> "$GITHUB_STEP_SUMMARY"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Pull and rebuild on server
+        if: steps.check.outputs.skip != 'true'
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_KEY }}
+          port: ${{ secrets.DEPLOY_PORT || 22 }}
+          command_timeout: 20m
+          script: |
+            set -e
+            cd "${{ secrets.DEPLOY_PATH }}"
+            git fetch origin main
+            git checkout main
+            git reset --hard origin/main
+            docker compose up -d --build
+            docker image prune -f
+            for i in $(seq 1 30); do
+              if curl -fsS http://127.0.0.1:18091/api/health >/dev/null 2>&1; then echo "ok"; exit 0; fi
+              sleep 3
+            done
+            echo "Приложение не ответило на 127.0.0.1:18091" >&2
+            docker compose ps
+            exit 1

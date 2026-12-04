@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -163,6 +163,9 @@ def patch_user(user_id: int, payload: UserPatch, db: Session = Depends(get_db), 
 @router.post("/import")
 async def import_registry(
     file: UploadFile = File(...),
+    dry_run: bool = Query(default=False, description="Только проверить файл и показать, что будет загружено"),
+    default_mol_id: int | None = Query(default=None, description="МОЛ для строк, где он не указан"),
+    default_location: str | None = Query(default=None, max_length=200, description="Место для строк без места"),
     db: Session = Depends(get_db),
     _: User = Depends(require("admin")),
 ):
@@ -173,6 +176,12 @@ async def import_registry(
     if len(data) > 15 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="Файл больше 15 МБ")
     try:
-        return import_assets(db, data, name)
+        report = import_assets(db, data, name, default_mol_id=default_mol_id, default_location=default_location)
     except ImportFailed as exc:
         raise HTTPException(status_code=400, detail={"errors": exc.errors}) from exc
+    if dry_run:
+        db.rollback()
+        report["dry_run"] = True
+        report["new_mols"] = [item["full_name"] for item in report["users"]]
+        report["users"] = []
+    return report

@@ -11,7 +11,7 @@ from app.deps import ensure_not_own_asset, get_db, require
 from app.domain import CONDITIONS, PRESENCE_METHODS, QUALIFICATIONS, REASONS, RECOVERY, VALUATION_BASES
 from app.models import Asset, Campaign, CampaignMember, InventoryLine, Organization, Receipt, User
 from app.present import money
-from app.schemas import CampaignIn, CampaignPatch, LineIn, MemberIn, PresenceIn, ReceiptIn, UnaccountedIn
+from app.schemas import CampaignIn, CampaignPatch, LineIn, MarkMissingIn, MemberIn, PresenceIn, ReceiptIn, UnaccountedIn
 from app.services.closing import LineState, close_problems, effective_qualification
 from app.services.exports import (
     build_1c,
@@ -20,7 +20,7 @@ from app.services.exports import (
     build_order_start,
     build_variance,
 )
-from app.services.labels import render_label
+from app.services.labels import render_label, stamp
 
 router = APIRouter(prefix="/api/campaigns", tags=["campaigns"])
 
@@ -139,6 +139,7 @@ def _line_out(line: InventoryLine, viewer: User) -> dict:
         "name": asset.name,
         "old_number": asset.old_number,
         "new_number": asset.new_number,
+        "labeled_at": asset.labeled_at.isoformat() if asset.labeled_at else None,
         "location_name": asset.location.name if asset.location else None,
         "mol_id": asset.mol_id,
         "mol_name": asset.mol.full_name if asset.mol else None,
@@ -178,8 +179,31 @@ def _detail(db: Session, campaign: Campaign, viewer: User) -> dict:
     data["receipts"] = [
         {"user_id": row.user_id, "kind": row.kind, "signed_at": row.signed_at.isoformat()} for row in receipts
     ]
+    data["summary"] = _summary(lines)
     data["problems"] = _problems(db, campaign) if viewer.role != "mol" and campaign.status == "open" else []
     return data
+
+
+def _summary(lines: list[InventoryLine]) -> dict:
+    """Сверка перечня с фактом: что нашли, чего нет («воздух»), что ещё не смотрели."""
+    out = {"total": 0, "found": 0, "missing": 0, "partial": 0, "unchecked": 0, "surplus": 0, "unaccounted": 0}
+    for line in lines:
+        if line.book_qty == 0 or line.asset.account_kind == "unaccounted":
+            # Не было в перечне, нашли на месте.
+            out["unaccounted"] += 1
+            continue
+        out["total"] += 1
+        if line.actual_qty is None:
+            out["unchecked"] += 1
+        elif line.actual_qty <= 0 or line.condition == "missing":
+            out["missing"] += 1
+        elif line.actual_qty < line.book_qty:
+            out["partial"] += 1
+        else:
+            out["found"] += 1
+            if line.actual_qty > line.book_qty:
+                out["surplus"] += 1
+    return out
 
 
 def _file(payload: tuple[bytes, str, str]) -> Response:
@@ -334,8 +358,9 @@ def add_member(
     if existing:
         existing.is_chair = payload.is_chair or existing.is_chair
     else:
-        db.add(CampaignMember(campaign_id=row.id, user_id=person.id, is_chair=payload.is_chair, present=True))
+        db.add(CampaignMember(campaign_id=row.id, user_id=person.id, is_chair=payload.is_chair, present=False))
     db.flush()
+    db.expire(row)
     return _detail(db, _campaign(db, row.id), _)
 
 
@@ -375,7 +400,7 @@ def open_campaign(campaign_id: int, db: Session = Depends(get_db), user: User = 
     if already:
         raise HTTPException(status_code=409, detail="Уже есть другая открытая инвентаризация. Сначала завершите её.")
     for asset in assets:
-        db.add(InventoryLine(campaign_id=row.id, asset_id=asset.id, book_qty=1))
+        db.add(InventoryLine(campaign_id=row.id, asset_id=asset.id, book_qty=asset.quantity or 1))
     row.status = "open"
     db.flush()
     return _detail(db, _campaign(db, row.id), user)
@@ -391,7 +416,7 @@ def sync_campaign(campaign_id: int, db: Session = Depends(get_db), user: User = 
     for asset in _scope(db, row):
         if asset.id in existing:
             continue
-        db.add(InventoryLine(campaign_id=row.id, asset_id=asset.id, book_qty=1))
+        db.add(InventoryLine(campaign_id=row.id, asset_id=asset.id, book_qty=asset.quantity or 1))
         added += 1
     db.flush()
     detail = _detail(db, _campaign(db, row.id), user)
@@ -467,6 +492,39 @@ def _save_line(db: Session, campaign: Campaign, asset_id: str, payload: LineIn, 
     return _line_out(line, user)
 
 
+@router.post("/{campaign_id}/lines/mark-missing")
+def mark_missing(
+    campaign_id: int,
+    payload: MarkMissingIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(require("admin", "commission")),
+):
+    """Конец обхода: всё, что так и не нашли, — «нет на месте». Свои объекты МОЛ не трогает (п. 20)."""
+    row = _campaign(db, campaign_id)
+    if row.status != "open":
+        raise HTTPException(status_code=409, detail="Отметки ставятся в открытой инвентаризации")
+    if payload.recovery is not None and payload.recovery not in RECOVERY:
+        raise HTTPException(status_code=400, detail="Неизвестный способ отнесения")
+    now = datetime.now(timezone.utc)
+    marked = skipped = 0
+    for line in _lines(db, row.id):
+        if line.actual_qty is not None:
+            continue
+        if line.asset.mol_id == user.id:
+            skipped += 1
+            continue
+        line.actual_qty = 0
+        line.condition = "missing"
+        line.presence_method = "inspection"
+        if payload.recovery:
+            line.recovery = payload.recovery
+        line.scanned_by = user.id
+        line.scanned_at = now
+        marked += 1
+    db.flush()
+    return {"marked": marked, "skipped_own": skipped}
+
+
 @router.post("/{campaign_id}/unaccounted")
 def add_unaccounted(
     campaign_id: int,
@@ -525,18 +583,24 @@ def sign_receipt(
     row = _campaign(db, campaign_id)
     if row.status != "open":
         raise HTTPException(status_code=409, detail="Расписка подписывается в открытой инвентаризации")
+    signer_id = user.id
+    if payload.user_id is not None and payload.user_id != user.id:
+        is_chair = any(member.is_chair and member.user_id == user.id for member in row.members)
+        if user.role != "admin" and not is_chair:
+            raise HTTPException(status_code=403, detail="Бумажную расписку отмечает председатель или администратор")
+        signer_id = payload.user_id
     owns = db.scalar(
         select(InventoryLine.id)
         .join(Asset, Asset.id == InventoryLine.asset_id)
-        .where(InventoryLine.campaign_id == row.id, Asset.mol_id == user.id)
+        .where(InventoryLine.campaign_id == row.id, Asset.mol_id == signer_id)
     )
     if owns is None:
         raise HTTPException(status_code=403, detail="Расписку подписывает МОЛ объектов этой инвентаризации")
     existing = db.scalar(
-        select(Receipt).where(Receipt.campaign_id == row.id, Receipt.user_id == user.id, Receipt.kind == payload.kind)
+        select(Receipt).where(Receipt.campaign_id == row.id, Receipt.user_id == signer_id, Receipt.kind == payload.kind)
     )
     if existing is None:
-        db.add(Receipt(campaign_id=row.id, user_id=user.id, kind=payload.kind))
+        db.add(Receipt(campaign_id=row.id, user_id=signer_id, kind=payload.kind))
         db.flush()
     return _detail(db, _campaign(db, row.id), user)
 
@@ -616,6 +680,7 @@ def labels_zip(campaign_id: int, db: Session = Depends(get_db), _: User = Depend
                     new_number=asset.new_number,
                     name=asset.name,
                     old_number=asset.old_number,
+                    labeled_at=stamp(asset),
                 ),
             )
             count += 1

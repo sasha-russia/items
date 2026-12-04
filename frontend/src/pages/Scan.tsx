@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import { PrintLabels } from "../components/PrintLabels";
 import { ApiError, api, type Asset, type CampaignBrief, type Category, type Place, type SessionUser } from "../api";
 import { useAuth } from "../App";
 import { CONDITION_LABEL, formatMoney } from "../labels";
@@ -8,6 +9,8 @@ export function ScanPage() {
   const { user } = useAuth();
   const [code, setCode] = useState("");
   const [found, setFound] = useState<Asset[] | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [fuzzy, setFuzzy] = useState(false);
   const [scanned, setScanned] = useState("");
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
@@ -40,7 +43,10 @@ export function ScanPage() {
     try {
       const result = await api.scan(value);
       setFound(result.items);
-      setCode("");
+      setFuzzy(Boolean(result.fuzzy));
+      setPicked(result.items.length === 1 && !result.fuzzy ? result.items[0].id : null);
+      // Точное совпадение — поле очищаем под следующий номер; догадки — оставляем, чтобы поправить.
+      if (!result.fuzzy) setCode("");
     } catch (err) {
       setFound(null);
       setError(err instanceof Error ? err.message : "Не удалось найти номер");
@@ -124,11 +130,13 @@ export function ScanPage() {
               className="scan-input"
               value={code}
               onChange={(event) => setCode(event.target.value)}
-              autoFocus
+              autoFocus={window.matchMedia("(pointer: fine)").matches}
+              inputMode="text"
+              enterKeyHint="search"
               autoCapitalize="off"
               autoCorrect="off"
               spellCheck={false}
-              placeholder="МБ-00001 или старый номер"
+              placeholder="как написано; «?» вместо неразборчивого"
               aria-label="Инвентарный номер"
             />
           </label>
@@ -151,6 +159,15 @@ export function ScanPage() {
             )}
           </div>
         </form>
+        <ManualPick
+          places={places}
+          onPick={(asset) => {
+            setFound([asset]);
+            setFuzzy(false);
+            setPicked(asset.id);
+            setScanned(asset.old_number || asset.name);
+          }}
+        />
         <video className="camera" ref={videoRef} hidden={!cameraOn} muted playsInline />
         {note && <p className="msg">{note}</p>}
         {error && <p className="msg bad">{error}</p>}
@@ -172,20 +189,130 @@ export function ScanPage() {
             )}
           </section>
         )}
-        {found && found.length > 1 && (
-          <p className="msg">Найдено несколько объектов — выберите нужный.</p>
+        {found && found.length > 0 && !picked && (
+          <section className="panel">
+            <h2>{fuzzy ? `Точного совпадения с «${scanned}» нет. Похожие объекты:` : "Найдено несколько объектов"}</h2>
+            <p className="msg" style={{ marginTop: 0 }}>
+              Сверьте название и место с тем, что видите, и выберите объект. Не тот — поправьте номер в поле выше.
+            </p>
+            <ul className="pick-list">
+              {found.map((asset) => (
+                <li key={asset.id}>
+                  <button type="button" className="pick" onClick={() => setPicked(asset.id)}>
+                    <span className="mono">{asset.old_number || asset.new_number || "без номера"}</span>
+                    <strong>{asset.name}</strong>
+                    <span className="msg" style={{ margin: 0 }}>
+                      {[asset.new_number, asset.location_name, asset.mol_name, asset.match].filter(Boolean).join(" · ")}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
-        {found?.map((asset) => (
-          <FoundCard
-            key={asset.id}
-            asset={asset}
-            campaign={campaign}
-            categories={categories}
-            viewerIsMol={user?.role === "mol"}
-          />
-        ))}
+        {picked && found && found.length > 1 && (
+          <div className="actions" style={{ marginTop: 0, marginBottom: 10 }}>
+            <button type="button" className="quiet" onClick={() => setPicked(null)}>
+              ← К списку вариантов
+            </button>
+          </div>
+        )}
+        {found
+          ?.filter((asset) => asset.id === picked)
+          .map((asset) => (
+            <FoundCard
+              key={asset.id}
+              asset={asset}
+              campaign={campaign}
+              categories={categories}
+              viewerIsMol={user?.role === "mol"}
+            />
+          ))}
       </div>
     </>
+  );
+}
+
+function ManualPick({ places, onPick }: { places: Place[]; onPick: (asset: Asset) => void }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [placeId, setPlaceId] = useState("");
+  const [pending, setPending] = useState(true);
+  const [items, setItems] = useState<Asset[] | null>(null);
+  const [total, setTotal] = useState(0);
+
+  async function search() {
+    const query = new URLSearchParams({ limit: "40" });
+    if (text.trim()) query.set("q", text.trim());
+    if (placeId) query.set("location_id", placeId);
+    if (pending) query.set("pending", "true");
+    const result = await api.assets(`?${query.toString()}`);
+    setItems(result.items);
+    setTotal(result.total);
+  }
+
+  if (!open) {
+    return (
+      <div className="actions">
+        <button type="button" className="quiet" onClick={() => setOpen(true)}>
+          Номер не читается — подобрать вручную
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="manual-pick">
+      <h2 style={{ marginTop: 16 }}>Подбор вручную</h2>
+      <p className="msg" style={{ marginTop: 0 }}>
+        Найдите объект по названию и помещению и сверьте глазами: модель, цвет, размер.
+      </p>
+      <form
+        className="actions"
+        style={{ marginTop: 0, alignItems: "end" }}
+        onSubmit={(event) => {
+          event.preventDefault();
+          void search();
+        }}
+      >
+        <label className="field" style={{ margin: 0, flex: "1 1 220px" }}>
+          Что это
+          <input value={text} onChange={(event) => setText(event.target.value)} placeholder="стол, монитор, штатив…" enterKeyHint="search" />
+        </label>
+        <label className="field" style={{ margin: 0, flex: "1 1 180px" }}>
+          Помещение
+          <select value={placeId} onChange={(event) => setPlaceId(event.target.value)}>
+            <option value="">любое</option>
+            {places.map((place) => (
+              <option key={place.id} value={place.id}>{place.name}</option>
+            ))}
+          </select>
+        </label>
+        <label style={{ display: "flex", gap: 8, alignItems: "center", minHeight: 44 }}>
+          <input type="checkbox" checked={pending} onChange={(event) => setPending(event.target.checked)} />
+          только без нового номера
+        </label>
+        <button type="submit" className="primary">Показать</button>
+        <button type="button" className="quiet" onClick={() => { setOpen(false); setItems(null); }}>Свернуть</button>
+      </form>
+      {items && (
+        <>
+          <p className="msg">{items.length === 0 ? "Ничего не нашлось. Ослабьте условия или заведите объект как неучтённый." : `Показано ${items.length} из ${total}`}</p>
+          <ul className="pick-list">
+            {items.map((asset) => (
+              <li key={asset.id}>
+                <button type="button" className="pick" onClick={() => onPick(asset)}>
+                  <span className="mono">{asset.old_number || asset.new_number || "без номера"}</span>
+                  <strong>{asset.name}</strong>
+                  <span className="msg" style={{ margin: 0 }}>
+                    {[asset.new_number, asset.location_name, asset.mol_name].filter(Boolean).join(" · ")}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -203,6 +330,7 @@ function FoundCard({
   const [card, setCard] = useState(asset);
   const [categoryId, setCategoryId] = useState(asset.category_id ? String(asset.category_id) : "");
   const [condition, setCondition] = useState(asset.condition || "ok");
+  const [qty, setQty] = useState(String(asset.quantity ?? 1));
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
@@ -221,7 +349,7 @@ function FoundCard({
     setError("");
     try {
       await api.markLine(campaign.id, card.id, {
-        actual_qty: condition === "missing" ? 0 : 1,
+        actual_qty: condition === "missing" ? 0 : Math.max(0, Number(qty) || 0),
         condition,
         presence_method: "inspection",
       });
@@ -278,12 +406,15 @@ function FoundCard({
         </div>
       )}
 
+      {card.new_number && (
+        <PrintLabels
+          assetIds={[card.id]}
+          pngHref={`/api/assets/${card.id}/label.png`}
+          pngName={`${card.new_number}.png`}
+          onPrinted={() => void api.asset(card.id).then(setCard)}
+        />
+      )}
       <div className="actions">
-        {card.new_number && (
-          <a className="quiet" href={`/api/assets/${card.id}/label.png`} download={`${card.new_number}.png`}>
-            Наклейка
-          </a>
-        )}
         <Link className="quiet" to={`/assets/${card.id}`}>
           Карточка
         </Link>
@@ -311,6 +442,12 @@ function FoundCard({
               ))}
             </select>
           </label>
+          {(card.quantity ?? 1) > 1 && condition !== "missing" && (
+            <label className="field">
+              Найдено штук (по учёту {card.quantity})
+              <input type="number" inputMode="numeric" min={0} value={qty} onChange={(event) => setQty(event.target.value)} />
+            </label>
+          )}
           {campaign ? (
             <button className="primary" type="button" onClick={() => void mark()}>
               Отметить наличие

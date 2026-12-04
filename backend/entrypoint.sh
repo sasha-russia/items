@@ -25,4 +25,5 @@ until python -m app.seed; do
 done
 
 echo "Запускаю API..."
-exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips=*
+# Несколько процессов: выгрузки и ZIP наклеек не блокируют остальных.
+exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers "${API_WORKERS:-3}" --proxy-headers --forwarded-allow-ips=*
