@@ -3,6 +3,10 @@
 # Хост видит только 127.0.0.1:${APP_PORT} (по умолчанию 18091).
 # 8091 на многих серверах уже занят — не используем его.
 # Фрагмент для Caddy: deploy/Caddyfile.snippet
+#
+# Важно: на Ubuntu-пакете docker.io HEALTHCHECK часто врёт (контейнер
+# живой, а статус unhealthy). Поэтому healthcheck'ов нет, а depends_on
+# только service_started.
 
 name: items
 
@@ -16,14 +20,6 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-items}
     volumes:
       - pg_data:/var/lib/postgresql/data
-    # На части хостов (docker.io) HEALTHCHECK помечает контейнер unhealthy,
-    # хотя pg_isready внутри проходит. Зависимости поэтому ждут service_started.
-    healthcheck:
-      test: ["CMD-SHELL", "/usr/local/bin/pg_isready -h 127.0.0.1 || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 30s
 
   # Официальный minio/minio с Docker Hub и quay.io больше не тянется.
   # Silo — совместимое S3-хранилище с теми же MINIO_ROOT_* и API.
@@ -44,22 +40,8 @@ services:
     restart: unless-stopped
     env_file: .env
     depends_on:
-      db:
-        condition: service_started
-      minio:
-        condition: service_started
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "python",
-          "-c",
-          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')",
-        ]
-      interval: 10s
-      timeout: 5s
-      retries: 30
-      start_period: 40s
+      - db
+      - minio
 
   web:
     build: ./frontend
@@ -67,8 +49,7 @@ services:
     ports:
       - "${APP_BIND:-127.0.0.1}:${APP_PORT:-18091}:80"
     depends_on:
-      api:
-        condition: service_started
+      - api
 
 volumes:
   pg_data:
