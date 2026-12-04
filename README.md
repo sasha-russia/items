@@ -20,7 +20,7 @@
 - Frontend: React + Vite
 - Backend: FastAPI + SQLAlchemy + Alembic
 - Postgres 16
-- MinIO
+- Object storage: Silo (`pgsty/silo`, S3 API; официальный `minio/minio` с Docker Hub снят)
 - Docker Compose
 - Уже работающий Caddy на сервере как reverse proxy
 
