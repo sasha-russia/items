@@ -24,10 +24,10 @@ export function AssetPage() {
 
   return (
     <>
-      <div className="plate">
+      <div className="tag">
         <div>
           <div className="num">{asset.new_number || "Номер ещё не присвоен"}</div>
-          <div>{asset.name}</div>
+          <div className="name">{asset.name}</div>
         </div>
         <div className="meta">
           <div>было {asset.old_number || "—"}</div>
@@ -36,40 +36,48 @@ export function AssetPage() {
           <div>{asset.mol_name || "МОЛ не указан"}</div>
         </div>
       </div>
-      {staff && <p>Остаточная стоимость {formatMoney(asset.residual_value)}. Вид учёта: {ACCOUNT_LABEL[asset.account_kind] || asset.account_kind}.</p>}
-      {message && <p className="msg ok">{message}</p>}
-      {error && <p className="msg bad">{error}</p>}
-      {asset.new_number && (
-        <p>
-          <a href={`/api/assets/${asset.id}/label.png`}>Скачать наклейку</a>
-        </p>
-      )}
-      <div className="photos">
-        {asset.photos.map((photo) => (
-          <img key={photo.id} src={`/api/assets/${asset.id}/photos/${photo.id}`} alt="" />
-        ))}
-      </div>
-      <label className="row">
-        Добавить фото
-        <input
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          capture="environment"
-          onChange={async (event) => {
-            const file = event.target.files?.[0];
-            if (!file) return;
-            try {
-              await api.uploadPhoto(asset.id, file);
-              await reload();
-              setMessage("Фото сжато и сохранено.");
-            } catch (err) {
-              setError(err instanceof Error ? err.message : "Не удалось сохранить фото");
-            }
-          }}
-        />
-      </label>
-      <p className="msg">Снимок сожмётся при загрузке, исходник не хранится.</p>
-      {staff && <Editor asset={asset} onSaved={setAsset} onMessage={setMessage} onError={setError} />}
+      <section className="panel">
+        {staff && (
+          <p className="lead" style={{ marginBottom: 10 }}>
+            Остаточная {formatMoney(asset.residual_value)}. Учёт: {ACCOUNT_LABEL[asset.account_kind] || asset.account_kind}.
+          </p>
+        )}
+        {message && <p className="msg ok">{message}</p>}
+        {error && <p className="msg bad">{error}</p>}
+        <div className="actions" style={{ marginTop: 0 }}>
+          {asset.new_number && (
+            <a className="quiet" href={`/api/assets/${asset.id}/label.png`}>
+              Наклейка PNG
+            </a>
+          )}
+        </div>
+        <div className="photos">
+          {asset.photos.map((photo) => (
+            <img key={photo.id} src={`/api/assets/${asset.id}/photos/${photo.id}`} alt="" />
+          ))}
+        </div>
+        <label className="field">
+          Добавить фото
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            capture="environment"
+            onChange={async (event) => {
+              const file = event.target.files?.[0];
+              if (!file) return;
+              try {
+                await api.uploadPhoto(asset.id, file);
+                await reload();
+                setMessage("Фото сжато и сохранено.");
+              } catch (err) {
+                setError(err instanceof Error ? err.message : "Не удалось сохранить фото");
+              }
+            }}
+          />
+        </label>
+        <p className="msg">Снимок сожмётся при загрузке, исходник не хранится.</p>
+      </section>
+      {staff && <div style={{ marginTop: 14 }}><Editor asset={asset} onSaved={setAsset} onMessage={setMessage} onError={setError} /></div>}
     </>
   );
 }
@@ -147,11 +155,11 @@ function Editor({
   }
 
   return (
-    <form onSubmit={(event) => void save(event)}>
+    <form className="panel" onSubmit={(event) => void save(event)}>
       <h2>Карточка</h2>
-      <label className="row">Наименование<input value={name} onChange={(event) => setName(event.target.value)} required /></label>
-      <label className="row">Старый номер<input value={oldNumber} onChange={(event) => setOldNumber(event.target.value)} /></label>
-      <label className="row">
+      <label className="field">Наименование<input value={name} onChange={(event) => setName(event.target.value)} required /></label>
+      <label className="field">Старый номер<input value={oldNumber} onChange={(event) => setOldNumber(event.target.value)} /></label>
+      <label className="field">
         Категория
         <select value={categoryId} onChange={(event) => setCategoryId(event.target.value)}>
           <option value="">Не выбрана</option>
@@ -160,7 +168,7 @@ function Editor({
           ))}
         </select>
       </label>
-      <label className="row">
+      <label className="field">
         Место
         <select value={locationId} onChange={(event) => setLocationId(event.target.value)}>
           <option value="">Не указано</option>
@@ -169,8 +177,8 @@ function Editor({
           ))}
         </select>
       </label>
-      <label className="row">Новое место<input value={newPlace} onChange={(event) => setNewPlace(event.target.value)} /></label>
-      <label className="row">
+      <label className="field">Новое место<input value={newPlace} onChange={(event) => setNewPlace(event.target.value)} /></label>
+      <label className="field">
         МОЛ
         <select value={molId} onChange={(event) => setMolId(event.target.value)}>
           <option value="">Не указан</option>
@@ -179,7 +187,7 @@ function Editor({
           ))}
         </select>
       </label>
-      <label className="row">
+      <label className="field">
         Состояние
         <select value={condition} onChange={(event) => setCondition(event.target.value)}>
           <option value="">Не указано</option>
@@ -188,10 +196,10 @@ function Editor({
           ))}
         </select>
       </label>
-      <label className="row">Примечание<textarea value={note} onChange={(event) => setNote(event.target.value)} /></label>
+      <label className="field">Примечание<textarea value={note} onChange={(event) => setNote(event.target.value)} /></label>
       {user?.role === "admin" && (
         <>
-          <label className="row">
+          <label className="field">
             Вид учёта
             <select value={accountKind} onChange={(event) => setAccountKind(event.target.value)}>
               {Object.entries(ACCOUNT_LABEL).map(([value, label]) => (
@@ -199,15 +207,15 @@ function Editor({
               ))}
             </select>
           </label>
-          <label className="row">Счёт<input value={accountCode} onChange={(event) => setAccountCode(event.target.value)} /></label>
-          <label className="row">Первоначальная<input value={initialCost} onChange={(event) => setInitialCost(event.target.value)} /></label>
-          <label className="row">Балансовая<input value={bookValue} onChange={(event) => setBookValue(event.target.value)} /></label>
-          <label className="row">Остаточная<input value={residual} onChange={(event) => setResidual(event.target.value)} /></label>
-          <label className="row">Дата принятия<input type="date" value={acquiredOn} onChange={(event) => setAcquiredOn(event.target.value)} /></label>
+          <label className="field">Счёт<input value={accountCode} onChange={(event) => setAccountCode(event.target.value)} /></label>
+          <label className="field">Первоначальная<input value={initialCost} onChange={(event) => setInitialCost(event.target.value)} /></label>
+          <label className="field">Балансовая<input value={bookValue} onChange={(event) => setBookValue(event.target.value)} /></label>
+          <label className="field">Остаточная<input value={residual} onChange={(event) => setResidual(event.target.value)} /></label>
+          <label className="field">Дата принятия<input type="date" value={acquiredOn} onChange={(event) => setAcquiredOn(event.target.value)} /></label>
         </>
       )}
       <div className="actions">
-        <button type="submit">Сохранить</button>
+        <button className="primary" type="submit">Сохранить</button>
       </div>
     </form>
   );

@@ -46,8 +46,10 @@ export function CampaignsPage() {
   return (
     <>
       <h1>Инвентаризации</h1>
+      <p className="lead">Черновики, открытые и закрытые описи. Создайте новую — затем соберите комиссию и откройте.</p>
       {error && <p className="msg bad">{error}</p>}
-      <table>
+      <section className="panel">
+      <table className="data">
         <thead>
           <tr>
             <th>Название</th>
@@ -69,12 +71,13 @@ export function CampaignsPage() {
           ))}
         </tbody>
       </table>
-      {rows.length === 0 && <p>Инвентаризаций пока нет.</p>}
+      {rows.length === 0 && <p className="msg">Инвентаризаций пока нет.</p>}
+      </section>
       {user && user.role !== "mol" && (
-        <form onSubmit={(event) => void create(event)}>
+        <form className="panel" style={{ marginTop: 14 }} onSubmit={(event) => void create(event)}>
           <h2>Новая инвентаризация</h2>
-          <label className="row">Название<input value={title} onChange={(event) => setTitle(event.target.value)} required /></label>
-          <label className="row">
+          <label className="field">Название<input value={title} onChange={(event) => setTitle(event.target.value)} required /></label>
+          <label className="field">
             Повод
             <select value={reason} onChange={(event) => setReason(event.target.value)}>
               {Object.entries(REASON_LABEL).map(([value, label]) => (
@@ -82,10 +85,10 @@ export function CampaignsPage() {
               ))}
             </select>
           </label>
-          <label className="row">По состоянию на<input type="date" value={asOf} onChange={(event) => setAsOf(event.target.value)} required /></label>
-          <label className="row">Начало<input type="date" value={start} onChange={(event) => setStart(event.target.value)} required /></label>
-          <label className="row">Окончание<input type="date" value={end} onChange={(event) => setEnd(event.target.value)} required /></label>
-          <label className="row">
+          <label className="field">По состоянию на<input type="date" value={asOf} onChange={(event) => setAsOf(event.target.value)} required /></label>
+          <label className="field">Начало<input type="date" value={start} onChange={(event) => setStart(event.target.value)} required /></label>
+          <label className="field">Окончание<input type="date" value={end} onChange={(event) => setEnd(event.target.value)} required /></label>
+          <label className="field">
             Место
             <select value={locationId} onChange={(event) => setLocationId(event.target.value)}>
               <option value="">Все места</option>
@@ -94,8 +97,8 @@ export function CampaignsPage() {
               ))}
             </select>
           </label>
-          <label className="row">Номер приказа<input value={orderNumber} onChange={(event) => setOrderNumber(event.target.value)} /></label>
-          <button type="submit">Создать черновик</button>
+          <label className="field">Номер приказа<input value={orderNumber} onChange={(event) => setOrderNumber(event.target.value)} /></label>
+          <button className="primary" type="submit">Создать черновик</button>
         </form>
       )}
     </>
