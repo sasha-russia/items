@@ -34,7 +34,8 @@
 - [x] Наклейка: дата и время постановки на учёт = первая печать (`assets.labeled_at`, миграция `003`, часовой пояс `Europe/Moscow`, `tzdata`)
 - [x] Печать на NIIMBOT B1 по Bluetooth из браузера: `frontend/src/printer.ts` (`@mmote/niimbluelib` 0.49.1, грузится лениво), кнопка в «Осмотре» и карточке, пачка «Напечатать N» в инвентаризации (до 50 за раз). На iPhone/iPad Web Bluetooth нет → «Скачать PNG» и приложение NIIMBOT или браузер Bluefy
 - [x] Полировка интерфейса по методике Impeccable: `DESIGN.md` (токены и правила стабильности экрана), `PRODUCT.md`; поля 16 px (без зума iOS), без сдвигов вёрстки (CLS ≤ 0.02 на iPhone SE / Pixel 7 / iPad Mini / 1280 / 1920), тосты вместо сообщений сверху, автофокус только с мышью
-- [x] Автовыкат: `.github/workflows/deploy.yml` — после слияния в `main` заходит по SSH, `git reset --hard origin/main`, `docker compose up -d --build`, ждёт `/api/health` на `127.0.0.1:18091`. Нужны секреты `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_KEY`, `DEPLOY_PATH` (опц. `DEPLOY_PORT`); без них задание пропускается
+- [x] Проверки: `.github/workflows/ci.yml` — на каждый PR и push в `main`: pytest бэкенда, `npm run build` фронтенда (tsc + vite), `docker compose build`
+- [x] Автовыкат: `.github/workflows/deploy.yml` — запускается после успешного `ci` на `main` (или вручную), по SSH делает `git reset --hard` на проверенный коммит и запускает `deploy/update.sh`: дамп базы в `backups/predeploy-*.dump` (10 последних), сборка `api` и `web` по очереди (мало памяти), `docker compose up -d`, ожидание `/api/health`, уборка кэша сборки. Нужны секреты `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_KEY`, `DEPLOY_PATH` (опц. `DEPLOY_PORT`); без них задание пропускается. Руками на сервере: `git pull && sh deploy/update.sh`
 
 ## Что нужно сделать на сервере
 
