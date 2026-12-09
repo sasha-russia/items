@@ -1,4 +1,4 @@
-# Автовыкат на сервер после слияния в main.
+# Автовыкат на сервер после слияния в main — только если ci прошёл.
 # Нужны секреты репозитория (Settings → Secrets and variables → Actions):
 #   DEPLOY_HOST  — адрес сервера
 #   DEPLOY_USER  — пользователь SSH с доступом к docker
@@ -6,10 +6,18 @@
 #   DEPLOY_PATH  — каталог с клоном репозитория на сервере, например /opt/items
 #   DEPLOY_PORT  — необязательно, порт SSH (по умолчанию 22)
 # Пока секретов нет, задание пропускается и ничего не ломает.
+#
+# Сервер маленький по памяти, поэтому:
+#   - образы собираются по одному, а не параллельно;
+#   - перед сборкой печатается свободная память, чтобы было видно, на что смотреть в логе;
+#   - старый кэш сборки чистится после выката.
+# Перед выкатом снимается дамп базы (миграции применяются при старте api).
 name: deploy
 
 on:
-  push:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
 
@@ -19,6 +27,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     steps:
       - name: Check secrets
@@ -33,24 +42,21 @@ jobs:
       - name: Pull and rebuild on server
         if: steps.check.outputs.skip != 'true'
         uses: appleboy/ssh-action@v1.2.0
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
         with:
           host: ${{ secrets.DEPLOY_HOST }}
           username: ${{ secrets.DEPLOY_USER }}
           key: ${{ secrets.DEPLOY_KEY }}
           port: ${{ secrets.DEPLOY_PORT || 22 }}
-          command_timeout: 20m
+          command_timeout: 30m
+          envs: SHA
           script: |
             set -e
             cd "${{ secrets.DEPLOY_PATH }}"
+            prev=$(git rev-parse HEAD)
             git fetch origin main
-            git checkout main
-            git reset --hard origin/main
-            docker compose up -d --build
-            docker image prune -f
-            for i in $(seq 1 30); do
-              if curl -fsS http://127.0.0.1:18091/api/health >/dev/null 2>&1; then echo "ok"; exit 0; fi
-              sleep 3
-            done
-            echo "Приложение не ответило на 127.0.0.1:18091" >&2
-            docker compose ps
-            exit 1
+            git checkout -q main
+            git reset -q --hard "$SHA"
+            echo "было: $prev, стало: $(git rev-parse HEAD)"
+            sh deploy/update.sh "$prev"
