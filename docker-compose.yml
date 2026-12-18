@@ -7,6 +7,9 @@
 # Важно: на Ubuntu-пакете docker.io HEALTHCHECK часто врёт (контейнер
 # живой, а статус unhealthy). Поэтому healthcheck'ов нет, а depends_on
 # только service_started.
+#
+# DATABASE_URL для api собирается из тех же POSTGRES_* что и у db.
+# Так пароли не могут разъехаться, даже если в .env старая DATABASE_URL.
 
 name: items
 
@@ -39,6 +42,14 @@ services:
     build: ./backend
     restart: unless-stopped
     env_file: .env
+    environment:
+      # environment перекрывает env_file — один источник пароля с сервисом db
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-items}:${POSTGRES_PASSWORD:-change-me-db}@db:5432/${POSTGRES_DB:-items}
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-items}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-change-me-minio}
+      MINIO_BUCKET: ${MINIO_BUCKET:-photos}
+      MINIO_SECURE: "false"
     depends_on:
       - db
       - minio
