@@ -36,6 +36,7 @@
 - [x] Полировка интерфейса по методике Impeccable: `DESIGN.md` (токены и правила стабильности экрана), `PRODUCT.md`; поля 16 px (без зума iOS), без сдвигов вёрстки (CLS ≤ 0.02 на iPhone SE / Pixel 7 / iPad Mini / 1280 / 1920), тосты вместо сообщений сверху, автофокус только с мышью
 - [x] Проверки: `.github/workflows/ci.yml` — на каждый PR и push в `main`: pytest бэкенда, `npm run build` фронтенда (tsc + vite), `docker compose build`
 - [x] Автовыкат: `.github/workflows/deploy.yml` — запускается после успешного `ci` на `main` (или вручную), по SSH делает `git reset --hard` на проверенный коммит и запускает `deploy/update.sh`: дамп базы в `backups/predeploy-*.dump` (10 последних), сборка `api` и `web` по очереди (мало памяти), `docker compose up -d`, ожидание `/api/health`, уборка кэша сборки. Нужны секреты `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_KEY`, `DEPLOY_PATH` (опц. `DEPLOY_PORT`); без них задание пропускается. Руками на сервере: `git pull && sh deploy/update.sh`
+- [x] Навыки разработки Agent Skills для ИИ-агентов: `.agents/skills/`, правила — в `AGENTS.md`; на приложение и сервер не влияют
 
 ## Что нужно сделать на сервере
 
